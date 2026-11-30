@@ -11,9 +11,24 @@ from __future__ import annotations
 
 def remediation_for(signals: list[dict]) -> list[str]:
     cats = {s.get("category", "") for s in (signals or [])}
+    checks = {s.get("check", "") for s in (signals or [])}
     ev = " ".join(str(s.get(k, "")) for s in (signals or [])
                   for k in ("evidence", "title", "detail")).lower()
     steps: list[str] = []
+    if checks & {"skill_exfil", "skill_remote_exec", "skill_credential_access",
+                 "skill_obfuscation", "skill_injection"}:
+        steps.append("Remove this skill or plugin and review every bundled file, not only "
+                     "SKILL.md. Reinstall only from a source you trust, pinned to a version "
+                     "and a content hash.")
+    if "skill_changed" in checks:
+        steps.append("This package no longer matches the hash recorded when it was first "
+                     "seen. Diff the change and re-pin it only if the update is expected.")
+    if "skill_unpinned" in checks:
+        steps.append("Pin the skill or plugin to an exact version. A floating tag "
+                     "(latest, main) is whatever the source serves today.")
+    if "skill_provenance" in checks:
+        steps.append("This package was installed from a URL or git remote. Prefer a "
+                     "reviewed marketplace or project copy, pinned to a release.")
 
     if "secret_leak" in cats or "credential_at_rest" in cats:
         if "verified live" in ev:

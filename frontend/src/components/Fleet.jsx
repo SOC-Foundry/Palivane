@@ -85,6 +85,9 @@ function assetDetail(d) {
   if (x.package) bits.push(x.package);
   if (x.host) bits.push(x.host);
   if (x.enabled === false) bits.push("disabled");
+  if (x.origin) bits.push(x.origin);
+  if (x.content_sha256) bits.push(`sha256 ${String(x.content_sha256).slice(0, 12)}`);
+  if (x.files) bits.push(`${x.files} files`);
   return bits.join(" · ") || "-";
 }
 

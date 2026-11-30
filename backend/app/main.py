@@ -58,6 +58,7 @@ from .schemas import (
     BatchAnalyzeRequest,
     AgentConfigScan,
     AgentRulesScan,
+    SkillPackageScan,
     BrowserExtScan,
     CIScan,
     CodeScanRequest,
@@ -3581,19 +3582,34 @@ def scan_device_inventory(
     """Record what palivane-posture found installed that the other scans don't carry:
     AI coding agents (version, and whether Palivane's hooks are wired in and enabled),
     agent skills and plugins. Inventory only — names and versions, no file contents, no
-    analysis. Each kind listed in `kinds` replaces the device's rows of that kind. The
-    client re-sends this at least daily, which also marks the device's extension and MCP
-    rows (posted only on change) as still present, so a live device never ages out."""
-    from .device_assets import INVENTORY_KINDS, replace_assets, touch_device
-    tenant_id, default_actor = _ingest_auth(x_palivane_token, db)
+    payload analysis. A skill or plugin whose content hash differs from the pin already
+    stored for this device is a finding (the package scan records the same change when it
+    runs first, so a hash it already stored does not fire twice). Each kind listed in
+    `kinds` replaces the device's rows of that kind. The client re-sends this at least
+    daily, which also marks the device's extension and MCP rows (posted only on change)
+    as still present, so a live device never ages out."""
+    from .device_assets import INVENTORY_KINDS, changed_pins, replace_assets, touch_device
+    tenant_id, default_actor, default_claimed = _ingest_caller(x_palivane_token, db)
     _enforce_rate(db, tenant_id)
     actor = _attributed_actor(body.user, default_actor)
+    claimed = _actor_claimed(actor, default_actor, default_claimed)
     _record_heartbeat(db, tenant_id, actor, "posture", "device-inventory", user_agent)
     kinds = [k for k in dict.fromkeys(body.kinds) if k in INVENTORY_KINDS]
     project = f"project:{body.project}" if body.project else ""
 
     def _other_project(row) -> bool:
         return row.source.startswith("project:") and row.source != project
+
+    # Compare pins BEFORE replace, which writes the new hash. The package scan usually
+    # stored it already; this covers a hash that arrived with the inventory alone.
+    drifted = []
+    if "skill" in kinds or "plugin" in kinds:
+        pending = [i.model_dump() for i in body.items if i.kind in ("skill", "plugin")]
+        drifted = changed_pins(db, tenant_id, body.device, pending)
+    for it in drifted:
+        extra = it.get("extra") if isinstance(it.get("extra"), dict) else {}
+        _record_skill_pin_change(
+            db, tenant_id, actor, claimed, body.device, it, extra)
 
     recorded = {}
     for kind in kinds:
@@ -3613,11 +3629,13 @@ def scan_agent_rules(
     db: Session = Depends(get_db),
 ):
     """Scan an agent instruction/rules file (CLAUDE.md, .cursorrules, .cursor/rules/*.mdc,
-    AGENTS.md, .github/copilot-instructions.md, a Skill's SKILL.md, agent memory) for a
-    hidden-instruction injection — the 'rules-file backdoor': concealed text (zero-width /
-    comment), exfiltration or hide-from-user directives, and tool-poisoning preambles.
-    These files are authority the agent obeys on every turn but a reviewer skims, so they
-    are a distinct attack surface. Token-gated for the posture sensor / git plane."""
+    AGENTS.md, .github/copilot-instructions.md, agent memory) for a hidden-instruction
+    injection — the 'rules-file backdoor': concealed text (zero-width / comment),
+    exfiltration or hide-from-user directives, and tool-poisoning preambles. A skill or
+    plugin directory is scanned as a package (`/api/scan/skill-package`), not as this
+    one file: the payload is often a bundled script. These files are authority the agent
+    obeys on every turn but a reviewer skims, so they are a distinct attack surface.
+    Token-gated for the posture sensor / git plane."""
     tenant_id, default_actor, default_claimed = _ingest_caller(x_palivane_token, db)
     _enforce_rate(db, tenant_id)
     actor = _attributed_actor(body.user, default_actor)
@@ -3640,6 +3658,131 @@ def scan_agent_rules(
         "risk_score": result["risk_score"],
         "signals": result["signals"],
         "remediation": remediation_for(result["signals"]),
+    }
+
+
+def _skill_bundle(files) -> tuple[str, list[dict], bool]:
+    """Marked text for the finding content, plus the structured file list the detector
+    reads (a marker inside a file cannot hide the next one). Stops at MAX_CONTENT and
+    reports that the rest was not scanned."""
+    from .schemas import MAX_CONTENT
+    from .detectors.skill_packages import _safe_rel
+    kept: list[dict] = []
+    parts: list[str] = []
+    total = 0
+    truncated = False
+    for f in files:
+        path = _safe_rel(f.path)
+        body = f.content or ""
+        room = MAX_CONTENT - total
+        if room <= 0:
+            truncated = True
+            break
+        if len(body) > room:
+            body = body[:room]
+            truncated = True
+        block = f"===== FILE: {path} =====\n{body}"
+        parts.append(block)
+        kept.append({"path": path, "content": body})
+        total += len(block) + 1
+        if truncated:
+            break
+    return "\n".join(parts), kept, truncated
+
+
+def _record_skill_pin_change(db, tenant_id, actor, claimed, device, item, extra) -> None:
+    """A content-hash change that arrived without (or ahead of) the package body."""
+    name = str(item.get("name") or "")
+    kind = str(item.get("kind") or "skill")
+    version = str(item.get("version") or "")
+    agent = str(extra.get("agent") or "agent")
+    analysis = AnalysisInput(
+        content=f"{kind} {name} content hash changed",
+        sender=actor, sender_claimed=claimed,
+        subject=f"{kind}: {name}",
+        channel=agent + "-skill", surface=Surface.SKILL_PACKAGE,
+        metadata={
+            "kind": "skill_package", "package_kind": kind, "name": name,
+            "version": version, "source": str(item.get("source") or ""),
+            "origin": str(extra.get("origin") or ""),
+            "content_sha256": str(item.get("content_sha256") or extra.get("content_sha256") or ""),
+            "pinned_sha256": str(item.get("pinned_sha256") or ""),
+            "pinned_version": str(item.get("pinned_version") or ""),
+            "device": device,
+        },
+    )
+    run_analysis(analysis, persist=tenant_id is not None, db=db, tenant_id=tenant_id,
+                 use_judge=False, persist_benign=False)
+
+
+@app.post("/api/scan/skill-package")
+def scan_skill_package(
+    body: SkillPackageScan,
+    x_palivane_token: str = Header(default=""),
+    x_palivane_agent: str = Header(default=""),
+    user_agent: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Scan a whole skill or plugin package: every text file the posture client could
+    read, not only SKILL.md. Bundled scripts are checked for exfiltration, fetch-and-
+    execute, credential access, obfuscation, and prompt-injection text. The content hash
+    is pinned per device; a later hash is a change finding (same version string is the
+    stronger one). Marketplace installs on a floating tag, and installs from a URL, are
+    their own findings.
+
+    `action` is allow/warn/block from the severity (block at high, the same line as the
+    other scans). `enforce` is the org's device stance, including a per-user or per-tool
+    override, so a pilot group can enforce while the rest stay in monitor. The skill is
+    already on disk when this runs, so the script records the finding and does not delete
+    the package — same posture as the IDE-extension scan."""
+    from .device_assets import peek_pin, remember_pin
+    from .scoring import unscanned_marker
+    tenant_id, default_actor, default_claimed = _ingest_caller(x_palivane_token, db)
+    _enforce_rate(db, tenant_id)
+    actor = _attributed_actor(body.user, default_actor)
+    claimed = _actor_claimed(actor, default_actor, default_claimed)
+    agent_name = _capture_agent(x_palivane_token, x_palivane_agent, tenant_id, db)
+    _record_heartbeat(db, tenant_id, actor, "posture", "skill-package", user_agent)
+
+    content, files, truncated = _skill_bundle(body.files)
+    pinned_sha, pinned_version = peek_pin(db, tenant_id, body.device, body.kind, body.name)
+    extra = []
+    if truncated:
+        extra.append(unscanned_marker(
+            "files=truncated", "Skill package not fully scanned",
+            "The package was longer than one scan reads, so only the first files were "
+            "checked. The verdict reflects those files.", detector="skill_package"))
+    item = AnalysisInput(
+        content=content or f"{body.kind} {body.name}",
+        sender=actor, sender_claimed=claimed,
+        subject=f"{body.kind}: {body.name}",
+        channel=(body.agent or "agent") + "-skill", surface=Surface.SKILL_PACKAGE,
+        metadata={
+            "kind": "skill_package", "package_kind": body.kind, "name": body.name,
+            "version": body.version, "source": body.source, "origin": body.origin,
+            "agent": body.agent, "path_label": body.path_label, "device": body.device,
+            "content_sha256": body.content_sha256, "pinned_sha256": pinned_sha,
+            "pinned_version": pinned_version, "files": files,
+        },
+    )
+    result = run_analysis(item, persist=bool(body.record) and tenant_id is not None,
+                          db=db, tenant_id=tenant_id, agent=agent_name,
+                          extra_signals=extra, persist_benign=False)
+    # Pin after the verdict so a failed analysis retries against the old hash.
+    remember_pin(db, tenant_id, body.device, actor, body.kind, body.name, body.version,
+                 body.source, body.content_sha256, origin=body.origin, agent=body.agent,
+                 files=body.hashed_files or len(files), path_label=body.path_label)
+    enforce = _client_enforce_for(tenant_id, actor, body.agent or "skill", db, claimed=claimed)
+    return {
+        "action": _action_for(result["severity"]),
+        "enforce": enforce,
+        "severity": result["severity"],
+        "risk_score": result["risk_score"],
+        "signals": result["signals"],
+        "remediation": remediation_for(result["signals"]),
+        "pinned_sha256": (body.content_sha256 or "").strip().lower(),
+        "changed": bool(pinned_sha and pinned_sha != (body.content_sha256 or "").strip().lower()
+                        and len((body.content_sha256 or "").strip()) == 64),
     }
 
 

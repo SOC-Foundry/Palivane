@@ -91,6 +91,12 @@ turned into a **verdict**.
   from the official MCP registry, npm, PyPI and OSV.
 - **Supply chain & IDE:** risky dependencies, known-bad editor extensions, and hidden
   instructions in agent rules files (CLAUDE.md, .cursorrules, AGENTS.md).
+- **Agent skills & plugins:** the whole package, not only `SKILL.md`. Bundled scripts
+  are checked for exfiltration, `curl | sh`, credential access, obfuscated payloads, and
+  prompt-injection text. Each install is pinned by version and a content hash (a change
+  after install is a finding), with the marketplace or URL it came from, and Fleet shows
+  which devices have it. Findings use the same policy checks and monitor/enforce stance
+  as the rest of the product.
 - **Optional LLM judge:** a frontier model reads the content like an analyst.
 
 **Scoring.** Signals combine with a saturating OR, so many weak signals don't max out the

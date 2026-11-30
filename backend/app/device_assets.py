@@ -18,8 +18,11 @@ never sends file contents for inventory, and nothing here stores argv, env or UR
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from urllib.parse import urlparse
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 from .models import DeviceAsset
 
@@ -179,6 +182,85 @@ def _sources(row: DeviceAsset) -> list[str]:
 
 
 @_guarded
+def peek_pin(db, tenant_id: int | None, device: str, kind: str, name: str) -> tuple[str, str]:
+    """The content hash and version stored for this device's skill or plugin, or ("", "").
+    Read-only. A missing row is a first sight, not a change."""
+    if tenant_id is None or not device or not name or kind not in ("skill", "plugin"):
+        return "", ""
+    row = (db.query(DeviceAsset)
+             .filter(DeviceAsset.tenant_id == tenant_id,
+                     DeviceAsset.device == _cut(device, 128),
+                     DeviceAsset.kind == kind,
+                     DeviceAsset.name == _cut(name, 255))
+             .one_or_none())
+    if row is None:
+        return "", ""
+    sha = str((row.extra or {}).get("content_sha256") or "").strip().lower()
+    return (sha if _SHA256.match(sha) else ""), row.version or ""
+
+
+def changed_pins(db, tenant_id: int | None, device: str, items: list[dict]) -> list[dict]:
+    """Inventory items whose content hash differs from the pin already stored for that
+    device. First sight (no pin yet) is not a change. Items without a 64-hex hash are
+    skipped — an unreadable package is not a drift event."""
+    out = []
+    for it in items:
+        kind = it.get("kind") or ""
+        extra = it.get("extra") if isinstance(it.get("extra"), dict) else {}
+        sha = str(extra.get("content_sha256") or "").strip().lower()
+        if not _SHA256.match(sha):
+            continue
+        old_sha, old_ver = peek_pin(db, tenant_id, device, kind, str(it.get("name") or ""))
+        if old_sha and old_sha != sha:
+            out.append({**it, "pinned_sha256": old_sha, "pinned_version": old_ver,
+                        "content_sha256": sha})
+    return out
+
+
+def remember_pin(db, tenant_id: int | None, device: str, actor: str, kind: str, name: str,
+                 version: str, source: str, sha: str, origin: str = "", agent: str = "",
+                 files: int = 0, path_label: str = "") -> None:
+    """Write `sha` onto this device's skill or plugin row, creating the row if the
+    inventory has not. Does not delete siblings. A pin write never fails the scan it
+    rides on. Commits."""
+    sha = (sha or "").strip().lower()
+    if (tenant_id is None or not device or not name or kind not in ("skill", "plugin")
+            or not _SHA256.match(sha)):
+        return
+    try:
+        device, name = _cut(device, 128), _cut(name, 255)
+        now = _now()
+        row = (db.query(DeviceAsset)
+                 .filter(DeviceAsset.tenant_id == tenant_id, DeviceAsset.device == device,
+                         DeviceAsset.kind == kind, DeviceAsset.name == name)
+                 .one_or_none())
+        if row is None:
+            row = DeviceAsset(tenant_id=tenant_id, device=device, kind=kind, name=name,
+                              first_seen=now)
+            db.add(row)
+        extra = dict(row.extra or {})
+        extra["content_sha256"] = sha
+        if origin:
+            extra["origin"] = _cut(origin, 32)
+        if agent:
+            extra["agent"] = _cut(agent, 32)
+        if path_label:
+            extra["path"] = _cut(path_label, 255)
+        if files:
+            extra["files"] = int(files)
+        row.extra = extra
+        row.actor = _cut(actor, 320)
+        if version:
+            row.version = _cut(version, 64)
+        if source:
+            row.source = _cut(source, 255)
+        row.last_seen = now
+        db.commit()
+    except Exception:                                          # noqa: BLE001
+        db.rollback()
+        _log.warning("skill pin write failed", exc_info=True)
+
+
 def touch_device(db, tenant_id: int | None, device: str, kinds: tuple | list) -> int:
     """Mark `device`'s rows of `kinds` as seen now — the device is alive and has not
     reported a change. The scans behind those kinds only post on change, so without this

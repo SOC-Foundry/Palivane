@@ -37,6 +37,7 @@ class Surface(str, Enum):
     COLLAB = "collab"     # Collaboration content (Slack, …) — data-loss scan of messages
                           # that AI integrations (Slack AI, bots, MCP servers) can read
     AGENT_RULES = "agent_rules"  # Agent instruction files (CLAUDE.md/.cursorrules/skills) — hidden-instruction injection
+    SKILL_PACKAGE = "skill_package"  # Whole skill/plugin directory — bundled scripts, hash pin, provenance
     SESSION = "session"          # Correlated attack chains across an actor's recent activity
     DEVICE = "device"            # Device health — capture-plane collisions & coverage gaps
 

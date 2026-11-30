@@ -15,7 +15,7 @@ without an endpoint agent: each is an app-scoped hook/shim that rides the existi
 | `palivane-gemini-hook` | **Gemini CLI** prompts + tool calls, before execution | `POST /api/ingest/{mcp,ai-usage}` |
 | `palivane-copilot-hook` | **GitHub Copilot** tool calls (deniable) + prompts (observe-only), before execution | `POST /api/ingest/{mcp,ai-usage}` |
 | `palivane-mcp` | local **stdio MCP servers**, inline | `POST /api/ingest/mcp` |
-| `palivane-posture` | device drift: IDE extensions, MCP configs | `POST /api/scan/*` |
+| `palivane-posture` | device drift: IDE extensions, MCP configs, skill & plugin packages | `POST /api/scan/*` |
 | `palivane-secrets` | **credentials at rest** (SSH/RSA keys, tokens, `.env`) | `POST /api/scan/secrets` |
 | `palivane-import` | pipe **TruffleHog / Gitleaks / GitGuardian** output into Palivane | `POST /api/scan/import` |
 | `palivane-otel` | bridge **claude-otel** telemetry (Claude Code OTEL) into Palivane | `POST /api/ingest/{ai-usage,mcp}` |
@@ -346,6 +346,14 @@ happens:
 - MCP configs → `/api/scan/mcp-config`: `~/.claude.json` (synthesized down to
   `{"mcpServers": …}` — the raw file holds unrelated user state and never leaves the
   machine), `./.mcp.json`, VS Code and Cursor user configs.
+- agent skills and plugins → `/api/scan/skill-package`: the whole directory (Claude,
+  Codex, Cursor, Gemini, Copilot, and project copies), not only `SKILL.md`. Bundled
+  scripts are checked for exfiltration, `curl | sh`, credential reads, obfuscated
+  payloads, and prompt-injection text. A content hash is pinned per device; a later
+  change is a finding, and a marketplace install on `latest` or a git/http URL is
+  called out on its own. The response is `action` (allow/warn/block) plus `enforce`,
+  the same monitor/enforce stance as the hooks. The package is already on disk, so
+  posture records the finding and does not delete it.
 
 **Credentials are stripped before anything is posted.** An MCP config's `env` block is
 where a live token sits, and this runs at every session start on every machine — so each

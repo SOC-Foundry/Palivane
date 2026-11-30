@@ -15,6 +15,7 @@ import traceback
 from . import metrics
 from .detectors import (
     AgentRulesDetector,
+    SkillPackageDetector,
     AgentSafetyDetector,
     AnalysisInput,
     BrowserExtGuardDetector,
@@ -64,6 +65,7 @@ class Engine:
         self.secrets_at_rest = SecretsAtRestDetector()
         self.agent_safety = AgentSafetyDetector()
         self.agent_rules = AgentRulesDetector()
+        self.skill_package = SkillPackageDetector()
         self.oversharing = OversharingDetector()
         self.ci_guard = CIGuardDetector()
         self.device_posture = DevicePostureDetector()
@@ -71,7 +73,7 @@ class Engine:
         self.detectors = [self.prompt_threats, self.shadow_ai, self.ml_classifier, self.mcp_guard,
                           self.dep_guard, self.phantom_deps, self.canary_instruction, self.ext_guard, self.browser_ext_guard,
                           self.secrets_at_rest,
-                          self.agent_safety, self.agent_rules, self.oversharing,
+                          self.agent_safety, self.agent_rules, self.skill_package, self.oversharing,
                           self.ci_guard, self.device_posture, self.judge]
 
     @property
