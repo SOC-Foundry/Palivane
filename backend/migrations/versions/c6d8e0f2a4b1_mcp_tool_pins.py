@@ -3,7 +3,9 @@
 The launcher hash palivane-mcp keeps on the device does not cover a package that
 changes behind npx, and a remote server has no binary. This row is the fleet pin
 of tool names, descriptions and input schemas. Tenant-scoped, so it gets the same
-RLS policy as every other tenant table (copied from bf5595dff006).
+fail-closed RLS policy as every other tenant table (copied from 62b62c30efd5,
+which itself copied c8f1a3e5b7d9): a bound tenant sees its rows, an explicit
+app.cross_tenant='on' sees all, and an unbound session sees nothing.
 
 Revision ID: c6d8e0f2a4b1
 Revises: 62b62c30efd5
@@ -18,10 +20,12 @@ branch_labels = None
 depends_on = None
 
 _PREDICATE = (
-    "current_setting('app.tenant_id', true) IS NULL "
-    "OR current_setting('app.tenant_id', true) = '' "
-    "OR tenant_id IS NULL "
-    "OR tenant_id::text = current_setting('app.tenant_id', true)"
+    "current_setting('app.cross_tenant', true) = 'on' "
+    "OR ("
+    " COALESCE(current_setting('app.tenant_id', true), '') <> '' "
+    " AND (tenant_id IS NULL "
+    " OR tenant_id::text = current_setting('app.tenant_id', true))"
+    ")"
 )
 
 
