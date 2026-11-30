@@ -102,6 +102,10 @@ in the at-rest scanners alike.
 
 **Policy.** Signals that don't apply in context are suppressed per tool: Claude Code
 legitimately sends source code, so that signal is off for it while secret detection stays on.
+The same catalog maps each check to OWASP LLM, OWASP Agentic, NIST AI RMF, the EU AI Act,
+ISO/IEC 42001 Annex A, and MITRE ATLAS. Coverage and the evidence pack are on the Policies
+page; the mapping and the pack format are in
+[docs/compliance/framework-mapping.md](compliance/framework-mapping.md).
 
 ---
 

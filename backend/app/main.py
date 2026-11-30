@@ -4989,8 +4989,9 @@ def compliance_report_endpoint(request: Request, format: str = "json",
                                current: User = Depends(require_admin_view),
                                db: Session = Depends(get_db)):
     """Framework-coverage report for this tenant's live policy — OWASP LLM Top 10, OWASP
-    Agentic, NIST AI RMF, and EU AI Act. Generated from the checks the org actually has
-    enabled, so it's an evidence artifact for a security questionnaire, not a static claim.
+    Agentic, NIST AI RMF, EU AI Act, ISO/IEC 42001 Annex A, and MITRE ATLAS. Generated
+    from the checks the org actually has enabled, so it's an evidence artifact for a
+    security questionnaire, not a static claim. Each framework carries a `source` citation.
     `format=csv` returns a flat control-by-control CSV for pasting into an RFP response."""
     from .policies import compliance_report as build_report, FRAMEWORK_LABELS, parse_disabled
     tenant = db.get(Tenant, current.tenant_id)
@@ -5012,6 +5013,32 @@ def compliance_report_endpoint(request: Request, format: str = "json",
                         headers={"Content-Disposition": 'attachment; filename="palivane-compliance.csv"'})
     report["framework_labels"] = FRAMEWORK_LABELS
     return report
+
+
+@app.get("/api/compliance/evidence")
+def compliance_evidence_endpoint(days: int = Query(30, ge=1, le=365), format: str = "json",
+                                 current: User = Depends(require_admin_view),
+                                 db: Session = Depends(get_db)):
+    """Evidence pack for the live compliance mapping over a UTC date range (`days`,
+    ending now, 1–365). Each control from the coverage report, what Palivane recorded
+    for it (findings by check, commit attestations, the assessment closeout), and the
+    window. `format=csv` is one row per control per evidence source. Admin or auditor.
+    Finding content is not included."""
+    from .evidence_pack import build_evidence_pack, evidence_csv_rows
+    from .policies import parse_disabled
+    tenant = db.get(Tenant, current.tenant_id)
+    disabled = parse_disabled(getattr(tenant, "disabled_checks", "") if tenant else "")
+    pack = build_evidence_pack(db, current.tenant_id, disabled, days,
+                               org=(tenant.name or tenant.slug) if tenant else "")
+    if format == "csv":
+        import csv, io
+        buf = io.StringIO()
+        csv.writer(buf).writerows(evidence_csv_rows(pack))
+        from fastapi.responses import Response
+        return Response(buf.getvalue(), media_type="text/csv",
+                        headers={"Content-Disposition":
+                                 'attachment; filename="palivane-evidence.csv"'})
+    return pack
 
 
 @app.post("/api/policies/overrides")

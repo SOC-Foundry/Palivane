@@ -191,8 +191,9 @@ def gateway_usage() -> dict:
 
 @mcp.tool()
 def compliance_report() -> dict:
-    """Framework-coverage report for the tenant's live policy (OWASP LLM Top 10, etc.) —
-    each control marked covered/partial/gap. Good for 'are we covered for X?' questions."""
+    """Framework-coverage report for the tenant's live policy — OWASP LLM Top 10, OWASP
+    Agentic, NIST AI RMF, EU AI Act, ISO/IEC 42001 Annex A, and MITRE ATLAS — each
+    control marked covered, gap, or not mapped. Good for 'are we covered for X?'."""
     return _api.request("GET", "/api/compliance/report")
 
 

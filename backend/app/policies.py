@@ -128,6 +128,35 @@ VALID_KEYS = {c["key"] for c in CATALOG}
 #                   which superseded the Threats & Mitigations T-codes this used to cite
 #   nist_ai_rmf   — NIST AI RMF 1.0 core functions (GOVERN / MAP / MEASURE / MANAGE)
 #   eu_ai_act     — EU AI Act obligations by article (high-risk system requirements)
+#   iso_42001     — ISO/IEC 42001:2023 Annex A Table A.1, all 38 controls. Identifiers and
+#                   the short titles of the controls only; the requirement text is not
+#                   reproduced. Titles are the control names in Table A.1.
+#   mitre_atlas   — MITRE ATLAS content release 2026.11 (matrix modified 2026-11-27;
+#                   https://github.com/mitre-atlas/atlas-data/releases/tag/v2026.11,
+#                   dist/v6/ATLAS-2026.11.yaml). Names are the technique names in that
+#                   file, with a sub-technique prefixed by its parent. The label set is
+#                   the techniques these checks address, not the whole matrix (137
+#                   techniques and 98 sub-techniques in 2026.11). AML.T0110 (AI Agent
+#                   Tool Poisoning) is in this release; its sub-techniques were split
+#                   in 2026.07. AML.T0110.001 (implementation) and AML.T0110.002
+#                   (runtime response) are real IDs in that release and are not mapped:
+#                   the tool-poisoning check reads model-visible definitions, which is
+#                   AML.T0110.000.
+#
+# A check with no code in a family is left out of that family. Data-loss checks that
+# flag an employee sending secrets or personal data to an external AI service are not
+# given an ATLAS id: the 2026.11 disclosure techniques (AML.T0024, AML.T0085,
+# AML.T0136) describe an adversary pulling data out of a victim-controlled AI system.
+FRAMEWORK_SOURCES: dict[str, str] = {
+    "owasp_llm": "OWASP Top 10 for LLM Applications 2026 (LLM01–LLM10), August 2026",
+    "owasp_agentic": "OWASP Top 10 for Agentic Applications 2026 (ASI01–ASI10), December 2025",
+    "nist_ai_rmf": "NIST AI Risk Management Framework 1.0, core functions",
+    "eu_ai_act": "Regulation (EU) 2024/1689 (EU AI Act), articles cited by number",
+    "iso_42001": "ISO/IEC 42001:2023 Annex A Table A.1 — control numbers and short titles only",
+    "mitre_atlas": ("MITRE ATLAS content release 2026.11 (2026-11-27), "
+                    "https://github.com/mitre-atlas/atlas-data/blob/v2026.11/dist/v6/ATLAS-2026.11.yaml"),
+}
+
 FRAMEWORK_LABELS: dict[str, dict[str, str]] = {
     "owasp_llm": {
         "LLM01": "Prompt Injection", "LLM02": "Sensitive Information Disclosure",
@@ -153,51 +182,174 @@ FRAMEWORK_LABELS: dict[str, dict[str, str]] = {
         "Art.10": "Data & data governance", "Art.12": "Record-keeping / logging",
         "Art.14": "Human oversight", "Art.15": "Accuracy, robustness & cybersecurity",
     },
+    "iso_42001": {
+        "A.2.2": "AI policy",
+        "A.2.3": "Alignment with other organizational policies",
+        "A.2.4": "Review of the AI policy",
+        "A.3.2": "AI roles and responsibilities",
+        "A.3.3": "Reporting of concerns",
+        "A.4.2": "Resource documentation",
+        "A.4.3": "Data resources",
+        "A.4.4": "Tooling resources",
+        "A.4.5": "System and computing resources",
+        "A.4.6": "Human resources",
+        "A.5.2": "AI system impact assessment process",
+        "A.5.3": "Documentation of AI system impact assessments",
+        "A.5.4": "Assessing AI system impact on individuals or groups of individuals",
+        "A.5.5": "Assessing societal impacts of AI systems",
+        "A.6.1.2": "Objectives for responsible development of AI system",
+        "A.6.1.3": "Processes for responsible AI system design and development",
+        "A.6.2.2": "AI system requirements and specification",
+        "A.6.2.3": "Documentation of AI system design and development",
+        "A.6.2.4": "AI system verification and validation",
+        "A.6.2.5": "AI system deployment",
+        "A.6.2.6": "AI system operation and monitoring",
+        "A.6.2.7": "AI system technical documentation",
+        "A.6.2.8": "AI system recording of event logs",
+        "A.7.2": "Data for development and enhancement of AI system",
+        "A.7.3": "Acquisition of data",
+        "A.7.4": "Quality of data for AI systems",
+        "A.7.5": "Data provenance",
+        "A.7.6": "Data preparation",
+        "A.8.2": "System documentation and information for users",
+        "A.8.3": "External reporting",
+        "A.8.4": "Communication of incidents",
+        "A.8.5": "Information for interested parties",
+        "A.9.2": "Processes for responsible use of AI systems",
+        "A.9.3": "Objectives for responsible use of AI system",
+        "A.9.4": "Intended use of the AI system",
+        "A.10.2": "Allocating responsibilities",
+        "A.10.3": "Suppliers",
+        "A.10.4": "Customers",
+    },
+    "mitre_atlas": {
+        "AML.T0010.001": "Supply Chain Compromise: Software",
+        "AML.T0010.005": "Supply Chain Compromise: AI Agent Tool",
+        "AML.T0011.001": "User Execution: Malicious Package",
+        "AML.T0011.002": "User Execution: Poisoned AI Agent Tool",
+        "AML.T0037": "Data from Local System",
+        "AML.T0050": "Command and Scripting Interpreter",
+        "AML.T0051": "LLM Prompt Injection",
+        "AML.T0051.000": "LLM Prompt Injection: Direct",
+        "AML.T0051.001": "LLM Prompt Injection: Indirect",
+        "AML.T0053": "AI Agent Tool Invocation",
+        "AML.T0054": "LLM Jailbreak",
+        "AML.T0055": "Unsecured Credentials",
+        "AML.T0068": "LLM Prompt Obfuscation",
+        "AML.T0069": "Discover LLM System Information",
+        "AML.T0069.002": "Discover LLM System Information: System Prompt",
+        "AML.T0081": "Modify AI Agent Configuration",
+        "AML.T0085": "Data from AI Services",
+        "AML.T0085.002": "Data from AI Services: Conversation Context and Memory",
+        "AML.T0085.003": "Data from AI Services: System Instructions",
+        "AML.T0086": "Exfiltration via AI Agent Tool Invocation",
+        "AML.T0102": "Generate Malicious Commands",
+        "AML.T0103": "Deploy AI Agent",
+        "AML.T0109": "AI Supply Chain Rug Pull",
+        "AML.T0110": "AI Agent Tool Poisoning",
+        "AML.T0110.000": "AI Agent Tool Poisoning: Definition and Instructions",
+    },
 }
 
 # check key -> {framework: [codes]}. A check with no entry maps to nothing (and the report
-# says so, rather than silently claiming coverage).
+# says so, rather than silently claiming coverage). A family key may be absent when the
+# check does not address a control in that family.
 _FW = "owasp_llm"; _AG = "owasp_agentic"; _NI = "nist_ai_rmf"; _EU = "eu_ai_act"
+_ISO = "iso_42001"; _AT = "mitre_atlas"
 FRAMEWORK_MAP: dict[str, dict[str, list[str]]] = {
-    "prompt_injection":  {_FW: ["LLM01"], _AG: ["ASI01"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
-    "jailbreak":         {_FW: ["LLM01"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
-    "data_exfiltration": {_FW: ["LLM08", "LLM02"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
-    "hidden_characters": {_FW: ["LLM01"], _NI: ["MEASURE"], _EU: ["Art.15"]},
-    "secret_leak":       {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"]},
-    "pii_exposure":      {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"]},
-    "phi_exposure":      {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"]},
-    "source_code_leak":  {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"]},
-    "confidential_data": {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"]},
-    "unsanctioned_ai":   {_FW: ["LLM02"], _NI: ["GOVERN", "MAP"], _EU: ["Art.10"]},
-    "tool_poisoning":    {_FW: ["LLM01"], _AG: ["ASI01", "ASI04"], _NI: ["MEASURE"], _EU: ["Art.15"]},
-    "mcp_untrusted_server": {_FW: ["LLM04"], _AG: ["ASI04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
-    "dangerous_command": {_FW: ["LLM03"], _AG: ["ASI02", "ASI05"], _NI: ["MANAGE"], _EU: ["Art.14", "Art.15"]},
-    "sensitive_resource_access": {_FW: ["LLM03"], _AG: ["ASI02", "ASI03"], _NI: ["MANAGE"], _EU: ["Art.15"]},
-    "yolo_mode":         {_FW: ["LLM03"], _AG: ["ASI02", "ASI05"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},
-    "cursor_chat":       {_FW: ["LLM10", "LLM03"], _AG: ["ASI02"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.14"]},
-    "dependency_risk":   {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
-    "ide_extension":     {_FW: ["LLM04"], _NI: ["MAP"], _EU: ["Art.15"]},
-    "credential_at_rest": {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.15"]},
-    "ci_unsafe_trigger": {_FW: ["LLM04"], _AG: ["ASI03"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
-    "ci_unpinned_action": {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
-    "ci_excessive_permissions": {_FW: ["LLM03", "LLM04"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.15"]},
-    "ci_secrets_inherit": {_FW: ["LLM02", "LLM04"], _NI: ["MANAGE"], _EU: ["Art.15"]},
-    "ci_self_hosted_runner": {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
-    "ci_ai_agent":       {_FW: ["LLM03"], _AG: ["ASI02"], _NI: ["MAP", "GOVERN"], _EU: ["Art.14"]},
-    "ci_secrets_to_ai":  {_FW: ["LLM02", "LLM03"], _AG: ["ASI03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"]},
-    "data_oversharing":  {_FW: ["LLM02", "LLM03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.14"]},
-    "agent_authz":       {_FW: ["LLM03"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},
+    "prompt_injection":  {_FW: ["LLM01"], _AG: ["ASI01"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"],
+                          _ISO: ["A.6.2.4", "A.6.2.6"],
+                          _AT: ["AML.T0051", "AML.T0051.000", "AML.T0051.001"]},
+    "jailbreak":         {_FW: ["LLM01"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"],
+                          _ISO: ["A.6.2.6", "A.9.4"], _AT: ["AML.T0054"]},
+    "data_exfiltration": {_FW: ["LLM08", "LLM02"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"],
+                          _ISO: ["A.4.3", "A.6.2.6"],
+                          _AT: ["AML.T0069", "AML.T0069.002", "AML.T0085.003"]},
+    "hidden_characters": {_FW: ["LLM01"], _NI: ["MEASURE"], _EU: ["Art.15"],
+                          _ISO: ["A.6.2.6"], _AT: ["AML.T0068"]},
+    "secret_leak":       {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"],
+                          _ISO: ["A.4.3", "A.6.2.6"]},
+    "pii_exposure":      {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"],
+                          _ISO: ["A.4.3", "A.5.4"]},
+    "phi_exposure":      {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"],
+                          _ISO: ["A.4.3", "A.5.4"]},
+    "source_code_leak":  {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"],
+                          _ISO: ["A.4.3", "A.6.2.6"]},
+    "confidential_data": {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.10"],
+                          _ISO: ["A.4.3", "A.6.2.6"]},
+    "unsanctioned_ai":   {_FW: ["LLM02"], _NI: ["GOVERN", "MAP"], _EU: ["Art.10"],
+                          _ISO: ["A.2.2", "A.9.2", "A.9.4"]},
+    "tool_poisoning":    {_FW: ["LLM01"], _AG: ["ASI01", "ASI04"], _NI: ["MEASURE"], _EU: ["Art.15"],
+                          _ISO: ["A.4.4", "A.6.2.6", "A.10.3"],
+                          _AT: ["AML.T0110", "AML.T0110.000"]},
+    "mcp_untrusted_server": {_FW: ["LLM04"], _AG: ["ASI04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"],
+                             _ISO: ["A.4.4", "A.10.3"],
+                             _AT: ["AML.T0010.005", "AML.T0011.002"]},
+    "dangerous_command": {_FW: ["LLM03"], _AG: ["ASI02", "ASI05"], _NI: ["MANAGE"], _EU: ["Art.14", "Art.15"],
+                          _ISO: ["A.6.2.6", "A.9.4"], _AT: ["AML.T0050", "AML.T0053"]},
+    "sensitive_resource_access": {_FW: ["LLM03"], _AG: ["ASI02", "ASI03"], _NI: ["MANAGE"], _EU: ["Art.15"],
+                                  _ISO: ["A.4.3", "A.6.2.6"], _AT: ["AML.T0037", "AML.T0086"]},
+    "yolo_mode":         {_FW: ["LLM03"], _AG: ["ASI02", "ASI05"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"],
+                          _ISO: ["A.3.2", "A.9.2", "A.9.3"], _AT: ["AML.T0081"]},
+    "cursor_chat":       {_FW: ["LLM10", "LLM03"], _AG: ["ASI02"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.14"],
+                          _ISO: ["A.6.2.4", "A.6.2.6"], _AT: ["AML.T0050", "AML.T0102"]},
+    "dependency_risk":   {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"],
+                          _ISO: ["A.4.4", "A.10.3"], _AT: ["AML.T0010.001", "AML.T0011.001"]},
+    "ide_extension":     {_FW: ["LLM04"], _NI: ["MAP"], _EU: ["Art.15"],
+                          _ISO: ["A.4.4", "A.10.3"], _AT: ["AML.T0010.001", "AML.T0011.001"]},
+    "credential_at_rest": {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.15"],
+                           _ISO: ["A.4.5", "A.6.2.6"], _AT: ["AML.T0055"]},
+    "ci_unsafe_trigger": {_FW: ["LLM04"], _AG: ["ASI03"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"],
+                          _ISO: ["A.6.2.5", "A.10.3"], _AT: ["AML.T0010.001"]},
+    "ci_unpinned_action": {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"],
+                           _ISO: ["A.6.2.5", "A.10.3"], _AT: ["AML.T0010.001", "AML.T0109"]},
+    "ci_excessive_permissions": {_FW: ["LLM03", "LLM04"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"],
+                                 _EU: ["Art.15"], _ISO: ["A.3.2", "A.6.2.5"]},
+    "ci_secrets_inherit": {_FW: ["LLM02", "LLM04"], _NI: ["MANAGE"], _EU: ["Art.15"],
+                           _ISO: ["A.4.3", "A.10.3"], _AT: ["AML.T0010.001", "AML.T0055"]},
+    "ci_self_hosted_runner": {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"],
+                              _ISO: ["A.4.5", "A.6.2.5"]},
+    "ci_ai_agent":       {_FW: ["LLM03"], _AG: ["ASI02"], _NI: ["MAP", "GOVERN"], _EU: ["Art.14"],
+                          _ISO: ["A.6.2.5", "A.9.2"], _AT: ["AML.T0053", "AML.T0103"]},
+    "ci_secrets_to_ai":  {_FW: ["LLM02", "LLM03"], _AG: ["ASI03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"],
+                          _ISO: ["A.4.3", "A.9.4"], _AT: ["AML.T0055", "AML.T0103"]},
+    "data_oversharing":  {_FW: ["LLM02", "LLM03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.14"],
+                          _ISO: ["A.4.3", "A.5.4", "A.9.4"],
+                          _AT: ["AML.T0085", "AML.T0085.002"]},
+    "agent_authz":       {_FW: ["LLM03"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"],
+                          _ISO: ["A.3.2", "A.9.2", "A.9.4"], _AT: ["AML.T0053"]},
 }
 # Fail loudly if a check ever ships without a mapping — an unmapped check would silently
 # understate coverage in the compliance report.
 assert set(FRAMEWORK_MAP) == VALID_KEYS, (
     "policies FRAMEWORK_MAP out of sync with CATALOG: "
     f"missing {VALID_KEYS - set(FRAMEWORK_MAP)}, extra {set(FRAMEWORK_MAP) - VALID_KEYS}")
+assert set(FRAMEWORK_SOURCES) == set(FRAMEWORK_LABELS), (
+    "policies FRAMEWORK_SOURCES out of sync with FRAMEWORK_LABELS")
+for _key, _fams in FRAMEWORK_MAP.items():
+    for _fam, _codes in _fams.items():
+        assert _fam in FRAMEWORK_LABELS, f"{_key}: unknown framework {_fam}"
+        _unknown = [c for c in _codes if c not in FRAMEWORK_LABELS[_fam]]
+        assert not _unknown, f"{_key}: unknown {_fam} code(s) {_unknown}"
 
 
 def frameworks_for(key: str) -> dict[str, list[str]]:
     """The framework codes a check maps to (empty dict if none)."""
     return FRAMEWORK_MAP.get(key, {})
+
+
+def catalog_check_for_signal(sig: dict) -> str:
+    """The catalog key a stored signal belongs to, or "" when it is not a policy check.
+
+    Mirrors ``checks_signal_filter``: an explicit catalog key wins, and a detector
+    sub-key (``prompt_injection_ml``, ``rules_secrecy``, …) follows its category."""
+    if not isinstance(sig, dict):
+        return ""
+    check = (sig.get("check") or "").strip()
+    if check in VALID_KEYS:
+        return check
+    cat = (sig.get("category") or "").strip()
+    return cat if cat in VALID_KEYS else ""
 
 # Presets: the set of checks each preset DISABLES (everything else on).
 PRESETS: dict[str, list[str]] = {
@@ -350,6 +502,7 @@ def compliance_report(disabled: set[str]) -> dict:
         mapped = sum(1 for c in controls if c["status"] != "not_mapped")
         frameworks.append({
             "framework": fw_key,
+            "source": FRAMEWORK_SOURCES.get(fw_key, ""),
             "controls": controls,
             "covered": covered, "mapped": mapped, "total": len(controls),
         })

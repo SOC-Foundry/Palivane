@@ -46,6 +46,7 @@ def test_ingest_key_is_still_refused_by_the_console_api(client):
     """The regression that would have mattered: an ingest key must NOT reach the console."""
     token = _mint(client, actor="svc@acme.com")["token"]
     for path in ("/api/findings", "/api/discovery/inventory", "/api/compliance/report",
+                 "/api/compliance/evidence",
                  "/api/usage", "/api/users", "/api/apikeys"):
         r = client.get(path, headers=_auth(token))
         assert r.status_code == 401, f"{path} -> {r.status_code}"
@@ -75,6 +76,7 @@ def test_ingest_rejection_is_indistinguishable_from_an_unknown_key(client):
 def test_console_read_key_can_read(client):
     token = _mint(client, scope="console_read")["token"]
     for path in ("/api/findings", "/api/discovery/inventory", "/api/compliance/report",
+                 "/api/compliance/evidence",
                  "/api/usage", "/api/discovery/connectors"):
         r = client.get(path, headers=_auth(token))
         assert r.status_code == 200, f"{path} -> {r.status_code} {r.text[:120]}"

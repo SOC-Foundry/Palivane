@@ -169,6 +169,12 @@ export const api = {
     if (!res.ok) throw new Error(`${res.status}`);
     return res.text();
   },
+  // Evidence pack: each control, what was recorded, and the date range (days, 1–365).
+  evidenceCsv: async (days = 30) => {
+    const res = await rawFetch(`/compliance/evidence?${new URLSearchParams({ days, format: "csv" })}`);
+    if (!res.ok) throw new Error(`${res.status}`);
+    return res.text();
+  },
   policyOverrideUpsert: (payload) =>
     req("/policies/overrides", { method: "POST", body: JSON.stringify(payload) }),
   policyOverrideDelete: (id) =>

@@ -29,6 +29,7 @@ _READS = (
     "/api/audit",
     "/api/reports/summary",
     "/api/compliance/report",
+    "/api/compliance/evidence",
     "/api/oidc",
     "/api/saml",
     "/api/billing",
