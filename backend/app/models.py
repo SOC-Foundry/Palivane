@@ -1914,7 +1914,7 @@ class McpToolPin(Base):
         Index("ix_mcp_tool_pins_tenant_status", "tenant_id", "status"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), index=True, nullable=False)
     server = Column(String(200), default="", nullable=False)       # normalized identity
     transport = Column(String(16), default="local", nullable=False)  # local | remote
