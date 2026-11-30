@@ -212,6 +212,9 @@ export const api = {
   },
   fleetAssetDevices: (kind, name, params = {}) =>
     req(`/fleet/assets/devices?${new URLSearchParams({ kind, name, ...params })}`),
+  // Fleet-wide pins of MCP tool lists, and the re-approval that clears a drift.
+  mcpToolPins: () => req("/mcp/tool-pins"),
+  approveMcpToolPin: (id) => req(`/mcp/tool-pins/${id}/approve`, { method: "POST" }),
   simulate: (payload) =>
     req("/simulate", { method: "POST", body: JSON.stringify(payload) }),
   exceptions: (status = "pending") =>

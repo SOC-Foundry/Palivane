@@ -39,7 +39,7 @@ REDACTABLE_CATEGORIES = frozenset({"secret_leak", "pii_exposure", "phi_exposure"
 # action an agent is about to take, a tool or server that is not trusted, a scan that did not
 # complete. Removing values from the text changes nothing about any of them.
 _NEVER = frozenset({"dangerous_command", "unsafe_autonomy", "agent_authz", "tool_poisoning",
-                    "mcp_untrusted_server", "mcp_integrity", "mcp_reputation",
+                    "mcp_untrusted_server", "mcp_integrity", "mcp_tool_pin", "mcp_reputation",
                     "sensitive_resource_access", "session_correlation", "posture_gap",
                     "data_oversharing", "credential_at_rest", "dependency_risk",
                     "ci_workflow_risk"})

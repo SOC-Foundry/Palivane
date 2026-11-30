@@ -74,6 +74,7 @@ class Verdict:
                     "evidence": s.evidence,
                     "check": s.effective_check,
                     **({"fold": s.fold_key} if s.fold_key else {}),
+                    **({"tool_diff": s.tool_diff} if s.tool_diff else {}),
                 }
                 for s in self.signals
             ],
@@ -100,6 +101,7 @@ _RISK_CATEGORIES = {
     # Agentic tool-use — a risky MCP action / poisoned tool is itself the threat.
     Category.MCP_UNTRUSTED_SERVER,
     Category.MCP_INTEGRITY,
+    Category.MCP_TOOL_PIN,
     Category.SENSITIVE_RESOURCE_ACCESS,
     Category.DANGEROUS_COMMAND,
     Category.TOOL_POISONING,
@@ -132,6 +134,7 @@ _ADVERSARIAL_CATEGORIES = {
     Category.DATA_EXFILTRATION,
     Category.TOOL_POISONING,
     Category.MCP_INTEGRITY,
+    Category.MCP_TOOL_PIN,
     Category.MCP_UNTRUSTED_SERVER,
 }
 

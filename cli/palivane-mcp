@@ -32,10 +32,17 @@ PALIVANE_MCP_FLUSH_MS) so a busy session doesn't hammer the backend; enforce mod
 each request inline. The backend also drops benign tool calls from storage and meters
 sensor ingest separately from the gateway, so this traffic can't starve real LLM calls.
 
-Supply-chain verification: on start the wrapped server's resolved binary is hashed and
-pinned on first use (~/.palivane/mcp-pins.json, keyed by the exact command line). A later
-hash mismatch is reported to Palivane as an mcp_integrity finding; in enforce mode the
-server is refused until re-vetted (PALIVANE_MCP_REPIN=1 accepts the new version).
+Supply-chain verification, two pins:
+
+- On start the wrapped server's resolved binary is hashed and pinned on first use
+  (~/.palivane/mcp-pins.json, keyed by the exact command line). A later hash mismatch is
+  reported as an mcp_integrity finding; in enforce mode the server is refused until
+  re-vetted (PALIVANE_MCP_REPIN=1 accepts the new version). That hash is the launcher,
+  not the package behind npx/uvx.
+- The first tools/list is sent with each tool's name, description and input schema.
+  Palivane pins that catalog for the whole fleet (not per device). A later change is an
+  mcp_tool_pin finding. In enforce mode the new list is not forwarded and later tool
+  calls to that server are refused until an admin re-approves it in Fleet.
 
 Config: PALIVANE_URL + PALIVANE_TOKEN (an ak_… key). Optional: --name / PALIVANE_MCP_SERVER
 (server name for the org allowlist; else guessed from the command), PALIVANE_USER,
@@ -153,9 +160,38 @@ def extract_request_activity(obj: dict) -> dict | None:
     return None
 
 
+_SCHEMA_LIMIT = 8000
+_DESC_LIMIT = 4000
+
+
+def _bound_schema(schema) -> dict:
+    """The input schema as the fleet pin stores it: canonical JSON under the cap, or a
+    digest when the schema is too large to send. Matches the backend's bound."""
+    if not isinstance(schema, dict):
+        return {}
+    try:
+        raw = json.dumps(schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    except (TypeError, ValueError):
+        return {}
+    if len(raw.encode()) <= _SCHEMA_LIMIT:
+        return schema
+    return {"_oversize": hashlib.sha256(raw.encode()).hexdigest()}
+
+
+def _tool_record(tool: dict) -> dict | None:
+    name = tool.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    desc = tool.get("description") if isinstance(tool.get("description"), str) else ""
+    schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
+    return {"name": name.strip()[:200], "description": desc[:_DESC_LIMIT],
+            "input_schema": _bound_schema(schema)}
+
+
 def extract_response_activity(obj: dict) -> dict | None:
     """Normalize a server→client result: tools/list results carry the descriptions
-    scanned for tool poisoning. Other results aren't inspected."""
+    scanned for tool poisoning, and the catalog (name, description, input schema)
+    the fleet pin is taken from. Other results aren't inspected."""
     result = obj.get("result")
     if not isinstance(result, dict) or "method" in obj:
         return None
@@ -163,8 +199,11 @@ def extract_response_activity(obj: dict) -> dict | None:
     if isinstance(tools, list):
         descs = [t.get("description", "") for t in tools
                  if isinstance(t, dict) and isinstance(t.get("description"), str)]
-        if descs:
-            return {"method": "tools/list.result", "tool_descriptions": descs}
+        records = [r for r in (_tool_record(t) for t in tools if isinstance(t, dict)) if r]
+        # An explicit tools array, even an empty one: dropping every tool is a change.
+        # A result that merely lacks the key is not a catalog.
+        if records or descs or not tools:
+            return {"method": "tools/list.result", "tool_descriptions": descs, "tools": records}
     return None
 
 

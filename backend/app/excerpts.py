@@ -224,6 +224,17 @@ def mask_text(text: str, custom_pii: str = "", *, fuzzy: bool = False) -> str:
     return _render(shown, spans, 0, len(shown))
 
 
+def _mask_tree(obj, custom_pii: str):
+    """mask_text over every string in a JSON-like tree (the tool-list diff)."""
+    if isinstance(obj, str):
+        return mask_text(obj, custom_pii) if obj else obj
+    if isinstance(obj, list):
+        return [_mask_tree(x, custom_pii) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _mask_tree(v, custom_pii) for k, v in obj.items()}
+    return obj
+
+
 def clean_signals(signals: list[dict], custom_pii: str = "") -> list[dict]:
     """The signal list as it is stored: `detail` and `evidence` masked. A detector that quotes
     the text it matched (the dangerous-command rule quotes up to 80 characters of the command)
@@ -241,6 +252,14 @@ def clean_signals(signals: list[dict], custom_pii: str = "") -> list[dict]:
                     # evidence beats failing the ingest, and beats storing a quoted credential.
                     _log.warning("could not mask a signal's %s; stored empty", key, exc_info=True)
                     s2[key] = ""
+        if isinstance(s2.get("tool_diff"), dict):
+            # The catalog diff quotes tool descriptions. Mask it the same way as detail so a
+            # description that embeds a credential is not stored in the clear.
+            try:
+                s2["tool_diff"] = _mask_tree(s2["tool_diff"], custom_pii)
+            except Exception:
+                _log.warning("could not mask a tool-list diff; stored without it", exc_info=True)
+                s2["tool_diff"] = None
         out.append(s2)
     return out
 

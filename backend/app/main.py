@@ -2838,6 +2838,14 @@ def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
     content = "\n".join(p for p in [body.args_text, body.resource] if p) \
         or f"MCP {body.method} {body.tool or body.server}".strip()
 
+    # Fleet pin of this server's tool catalog (names, descriptions, input schemas).
+    # The first report approves it; a later change is mcp_tool_pin. One row per server
+    # for the whole tenant, so a change seen on one device shows up for every device.
+    from .mcp_toolpin import check_enabled as _tool_pin_enabled
+    from .mcp_toolpin import consider as _consider_tool_pin
+    pin = _consider_tool_pin(db, tenant_id, body.server, body.transport, body.tools,
+                             actor, _parse_client_ua(client_ua)[0])
+
     # An MCP call names its server; an assistant's own built-in tool does not (the hook's
     # contract: "built-in tools send server=''"). Everything used to land as MCP, so the
     # surface that is genuinely uncontested read as ~12x its real volume and a customer
@@ -2856,6 +2864,7 @@ def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
             "shared_signatures": sharedsigs.known(db),
             "command": body.command, "binary_sha256": body.binary_sha256,
             "pin_status": body.pin_status,
+            **(pin.get("meta") or {}),
             # Extracted EMA metadata only (kind/verified/typ/iss/aud/resource/scope/
             # sub/email) — the raw Bearer credential never reaches the finding.
             **({"ema_token": {k: v for k, v in ema.items() if v}} if ema else {}),
@@ -2918,6 +2927,17 @@ def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
                                                         "detail": passport_reason, "weight": 0.9, "confidence": 0.95,
                                                         "detector": "passport", "evidence": f"passport #{pp['id']}", "check": "passport"}]
                                                        if passport_denied else [])
+    # A drifted catalog blocks this server's later calls only in enforce, and only while
+    # the check is on. The finding was raised from the catalog report; this stops the
+    # model using the new tools until an admin re-approves them in Fleet. In monitor the
+    # call keeps the action it scored on its own.
+    if (pin.get("drifted") and enforce
+            and _tool_pin_enabled(db, tenant_id, actor, body.tool or "mcp", claimed)):
+        action = "block"
+        if not any(s.get("category") == "mcp_tool_pin" for s in result["signals"]):
+            note = pin.get("signal")
+            if note:
+                result["signals"] = list(result["signals"]) + [note]
     return {
         "action": action,
         "risk_score": result["risk_score"],
@@ -5704,6 +5724,33 @@ def fleet_asset_devices(kind: str, name: str, limit: int = 100, offset: int = 0,
               .offset(offset).limit(limit).all())
     return {"kind": kind, "name": name, "total": total, "limit": limit, "offset": offset,
             "devices": [r.to_dict() for r in rows]}
+
+
+@app.get("/api/mcp/tool-pins")
+def mcp_tool_pins(current: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Every MCP server whose tool list this fleet has approved, drifted ones first.
+    The diff is what changed since approval; `devices` is every device that has reported
+    the server and whether its last list still matches the pin."""
+    from .mcp_toolpin import list_pins
+    pins = list_pins(db, current.tenant_id)
+    return {"pins": pins,
+            "drifted": sum(1 for p in pins if p["status"] == "drifted")}
+
+
+@app.post("/api/mcp/tool-pins/{pin_id}/approve")
+def mcp_tool_pin_approve(pin_id: int, current: User = Depends(require_admin),
+                         db: Session = Depends(get_db)):
+    """Accept the latest reported tool list as the new pin. Clears the drift for every
+    device; the open finding stays until someone dismisses it."""
+    from . import audit_log
+    from .mcp_toolpin import approve
+    row = approve(db, current.tenant_id, pin_id, current.email)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No such tool-list pin")
+    audit_log.record(db, current.tenant_id, current.email, "mcp_tool_pin.approve",
+                     row["server"],
+                     {"transport": row["transport"], "pin_hash": row["pin_hash"][:16]})
+    return row
 
 
 # --- Exec summary report ------------------------------------------------------------------

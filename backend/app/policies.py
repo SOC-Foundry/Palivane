@@ -50,6 +50,11 @@ CATALOG: list[dict] = [
     {"key": "mcp_untrusted_server", "label": "MCP untrusted server",
      "desc": "Calls to MCP servers not on the trusted-servers allowlist.",
      "group": "Agentic (MCP)"},
+    {"key": "mcp_tool_pin", "label": "MCP tool-list change",
+     "desc": "An approved MCP server's tool names, descriptions or input schemas changed "
+             "after the first list the fleet saw. In enforce mode the server is blocked "
+             "until the new list is re-approved.",
+     "group": "Agentic (MCP)"},
     {"key": "dangerous_command", "label": "Dangerous command",
      "desc": "Agent tool-calls running high-risk shell commands (curl | sh, rm -rf, etc.).",
      "group": "Agentic (MCP)"},
@@ -171,6 +176,7 @@ FRAMEWORK_MAP: dict[str, dict[str, list[str]]] = {
     "unsanctioned_ai":   {_FW: ["LLM02"], _NI: ["GOVERN", "MAP"], _EU: ["Art.10"]},
     "tool_poisoning":    {_FW: ["LLM01"], _AG: ["ASI01", "ASI04"], _NI: ["MEASURE"], _EU: ["Art.15"]},
     "mcp_untrusted_server": {_FW: ["LLM04"], _AG: ["ASI04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
+    "mcp_tool_pin":      {_FW: ["LLM04", "LLM01"], _AG: ["ASI04", "ASI01"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
     "dangerous_command": {_FW: ["LLM03"], _AG: ["ASI02", "ASI05"], _NI: ["MANAGE"], _EU: ["Art.14", "Art.15"]},
     "sensitive_resource_access": {_FW: ["LLM03"], _AG: ["ASI02", "ASI03"], _NI: ["MANAGE"], _EU: ["Art.15"]},
     "yolo_mode":         {_FW: ["LLM03"], _AG: ["ASI02", "ASI05"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},

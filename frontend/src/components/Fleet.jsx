@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { IconRefresh } from "./icons.jsx";
 import ContainmentPanel from "./Containment.jsx";
+import { ToolListDiff } from "./FindingDetail.jsx";
 
 const HEALTH_CLASS = { fresh: "sev-benign", stale: "sev-suspicious", dark: "sev-critical" };
 const PEOPLE_PAGE = 50;
@@ -558,6 +559,132 @@ function PeopleLedger({ tick }) {
   );
 }
 
+function ToolPins() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(0);
+  const [note, setNote] = useState("");
+
+  const load = useCallback(() => {
+    let live = true;
+    setErr(null);
+    api.mcpToolPins()
+      .then((d) => { if (live) setData(d); })
+      .catch((e) => { if (live) setErr(String(e.message || e).replace(/^\d+:\s*/, "")); });
+    return () => { live = false; };
+  }, []);
+  useEffect(() => load(), [load]);
+
+  async function approve(id) {
+    setBusy(id); setNote(""); setErr(null);
+    try {
+      await api.approveMcpToolPin(id);
+      setNote("Re-approved. The next report of this list is the pin.");
+      const d = await api.mcpToolPins();
+      setData(d);
+    } catch (e) { setErr(String(e.message || e).replace(/^\d+:\s*/, "")); }
+    finally { setBusy(0); }
+  }
+
+  const pins = data?.pins || [];
+  const drifted = data?.drifted || 0;
+  return (
+    <div className="panel settings-card">
+      <h2>MCP tool lists {drifted > 0 && <span className="count-pill">{drifted} changed</span>}</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        The first tool list any device reports for a server — names, descriptions and input
+        schemas — is the approved pin, shared by the whole fleet. A later change is a finding.
+        In enforce mode that server is blocked until you re-approve the new list.
+      </p>
+      {err && <div className="error">{err}</div>}
+      {note && <p className="tune-done">{note}</p>}
+      {!data && !err && <p className="muted">Loading tool lists...</p>}
+      {data && !pins.length && (
+        <p className="muted">No tool list pinned yet. Local servers report one through palivane-mcp; remote servers through the egress proxy.</p>
+      )}
+      {pins.length > 0 && (
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th aria-label="Expand" />
+                <th>Server</th>
+                <th>Where</th>
+                <th>Status</th>
+                <th>Tools</th>
+                <th>Devices</th>
+                <th>Last report</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {pins.map((p) => {
+                const isOpen = open === p.id;
+                const onPin = p.matching_devices ?? 0;
+                return [
+                  <tr key={p.id}>
+                    <td>
+                      <button type="button" className="ghost-btn" aria-expanded={isOpen}
+                              aria-label={`${isOpen ? "Hide" : "Show"} the tool-list diff for ${p.server}`}
+                              onClick={() => setOpen(isOpen ? null : p.id)}>
+                        {isOpen ? "▾" : "▸"}
+                      </button>
+                    </td>
+                    <td>{p.server}</td>
+                    <td className="muted">{p.transport === "remote" ? "remote" : "local"}</td>
+                    <td>
+                      <span className={`badge ${p.status === "drifted" ? "sev-critical" : "sev-benign"}`}>
+                        {p.status === "drifted" ? "changed" : "pinned"}
+                      </span>
+                    </td>
+                    <td className="muted">{p.status === "drifted" ? `${p.tool_count} → ${p.observed_tool_count}` : p.tool_count}</td>
+                    <td className="muted" title={(p.devices || []).map((d) => `${d.actor || "unknown"} ${d.client || ""}`.trim()).join(", ")}>
+                      {p.device_count}{p.status === "drifted" ? ` · ${onPin} still on the approved list` : ""}
+                    </td>
+                    <td className="muted">{fmtWhen(p.last_seen)}</td>
+                    <td>
+                      {p.status === "drifted" && (
+                        <button type="button" className="ghost-btn slim" disabled={busy === p.id}
+                                onClick={() => approve(p.id)}>
+                          {busy === p.id ? "…" : "Re-approve"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>,
+                  isOpen && (
+                    <tr key={`${p.id}-diff`}>
+                      <td colSpan={8}>
+                        {p.summary && <p style={{ marginTop: 0 }}>{p.summary}</p>}
+                        {p.diff ? <ToolListDiff diff={p.diff} /> : <p className="muted">This list matches the pin.</p>}
+                        {(p.devices || []).length > 0 && (
+                          <table className="data-table" style={{ marginTop: 8 }}>
+                            <thead><tr><th>Who reported it</th><th>Client</th><th>Their list</th><th>Last report</th></tr></thead>
+                            <tbody>
+                              {(p.devices || []).map((d, i) => (
+                                <tr key={`${d.actor}|${d.client}|${i}`}>
+                                  <td>{d.actor || "-"}</td>
+                                  <td className="muted">{d.client || "-"}</td>
+                                  <td className="muted">{d.match ? "matches the approved list" : "different from the approved list"}</td>
+                                  <td className="muted">{fmtWhen(d.last_seen)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                      </td>
+                    </tr>
+                  ),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Fleet() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
@@ -586,8 +713,8 @@ export default function Fleet() {
         <div>
           <h1 className="page-title">Fleet</h1>
           <p className="page-sub">Who is reporting and who has gone quiet, one row per person;
-             which devices let scans fail open or present revoked keys; and which AI assets
-             the devices have installed.</p>
+             which devices let scans fail open or present revoked keys; which MCP tool lists
+             changed after they were approved; and which AI assets the devices have installed.</p>
         </div>
         <div className="head-actions">
           <button type="button" className="ghost-btn" onClick={load} disabled={busy}>
@@ -601,6 +728,7 @@ export default function Fleet() {
       {data && (
         <>
           <ContainmentPanel />
+          <ToolPins />
 
           <div className="panel settings-card">
             <div className="usage-stats">

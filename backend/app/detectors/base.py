@@ -60,6 +60,7 @@ class Category(str, Enum):
     # --- Agentic tool-use (mcp) ---
     MCP_UNTRUSTED_SERVER = "mcp_untrusted_server"      # MCP server not on the allowlist
     MCP_INTEGRITY = "mcp_integrity"                    # local MCP server binary changed vs its pin
+    MCP_TOOL_PIN = "mcp_tool_pin"                      # tool names/descriptions/schemas changed vs the fleet pin
     MCP_REPUTATION = "mcp_reputation"                  # server pkg known-bad / non-registry / freshly (re)published
     SENSITIVE_RESOURCE_ACCESS = "sensitive_resource_access"  # tool/resource touches .env, keys, etc.
     DANGEROUS_COMMAND = "dangerous_command"            # tool call runs a high-risk shell command
@@ -100,6 +101,9 @@ class Signal:
     # `tool=Bash` so a command never rides in the field alerts and SIEM show). Only a digest, never
     # the text. Repeats of the same fold_key fold into one finding; a different one is its own.
     fold_key: str = ""
+    # Structured extra the console renders. Only mcp_tool_pin sets it (the catalog diff).
+    # Kept off the alerts' evidence string; the finding detail and the Fleet pin read it.
+    tool_diff: dict | None = None
 
     @property
     def contribution(self) -> float:

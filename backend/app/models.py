@@ -1899,6 +1899,38 @@ class DeliveryCursor(Base):
     dead_count = Column(Integer, nullable=False, default=0)
 
 
+class McpToolPin(Base):
+    """The approved tool list of one MCP server, shared by every device in the tenant.
+
+    Trust on first sight: the first tools/list a device reports (names, descriptions,
+    input schemas) is the pin. A later list that hashes differently is a rug pull —
+    the row keeps the approved snapshot and the latest one, so the console can diff
+    them, and records which devices have reported which hash. Keyed by the server
+    identity and local-vs-remote, not by device. app/mcp_toolpin.py."""
+
+    __tablename__ = "mcp_tool_pins"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "server", "transport", name="uq_mcp_tool_pin"),
+        Index("ix_mcp_tool_pins_tenant_status", "tenant_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), index=True, nullable=False)
+    server = Column(String(200), default="", nullable=False)       # normalized identity
+    transport = Column(String(16), default="local", nullable=False)  # local | remote
+    pin_hash = Column(String(64), default="", nullable=False)
+    tools = Column(JSON, default=list)                             # approved catalog
+    status = Column(String(16), default="pinned", nullable=False)  # pinned | drifted
+    observed_hash = Column(String(64), default="")
+    observed_tools = Column(JSON, default=list)                    # latest catalog seen
+    # [{actor, client, hash, match, last_seen}] — who has reported this server
+    devices = Column(JSON, default=list)
+    approved_by = Column(String(320), default="")
+    created_at = Column(DateTime, default=_utcnow)
+    approved_at = Column(DateTime, default=_utcnow)
+    last_seen = Column(DateTime, default=_utcnow, index=True)
+
+
 class CrossTenantAudit(Base):
     """A record that some session was explicitly allowed to see every tenant.
 
