@@ -51,6 +51,7 @@ _CATEGORY_STAGE = {
     "agent_authz": "manipulation",
     "mcp_untrusted_server": "manipulation",
     "mcp_integrity": "manipulation",
+    "mcp_tool_pin": "manipulation",
     # collection — gathering the secrets/data itself
     "secret_leak": "collection",
     "pii_exposure": "collection",

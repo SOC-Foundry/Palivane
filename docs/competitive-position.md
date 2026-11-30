@@ -37,7 +37,7 @@ A competitor does not out-feature this; they have to rebuild every plane:
 | Gateway (`llm_io`) | Claude Code, Cursor, Codex, Copilot, Gemini CLI | Per-tool hook formats, and a base-URL override path per SDK |
 | Egress proxy | Desktop apps, agentic browsers, anything without a base-URL knob | mitmproxy + a CA + system proxy per OS, plus TLS-inspecting-VPN coexistence |
 | SaaS OAuth discovery | Third-party AI apps granted access to Workspace/M365/Slack/Salesforce | Four different admin APIs, four different consent models |
-| MCP wrapper (`cli/palivane-mcp`) | Local stdio MCP servers | Nobody else is inspecting this surface inline |
+| MCP wrapper (`cli/palivane-mcp`) | Local stdio MCP servers, including a fleet-wide pin of each server's tool names, descriptions and input schemas | Nobody else is inspecting this surface inline |
 | MCP server (`mcp-server/`) | Palivane itself, from the assistant | Product surface, not just capture |
 | Warehouse AI (`warehouse_ai`) | Snowflake Cortex, Databricks Model Serving | The prompt never leaves the warehouse — no browser, no laptop, no egress path to sit in front of |
 | At-rest scanners ([`at-rest-scanning.md`](at-rest-scanning.md)) | S3 buckets, whole GitHub orgs (on a schedule and within seconds of a push), database text columns (`palivane-dbscan`), device credentials, CI posture, plus Slack, Teams, Drive and mailbox content | Each is its own read-only integration and credential model, and detection runs where the data sits, so only masked previews reach Palivane |
@@ -71,7 +71,7 @@ at all. Palivane governs what agents *do*, inline, not just what prompts contain
 | A2A flow graph | A directed graph of which agent fed which, carrying the message count and the worst risk that crossed each hop | `app/agent_graph.py`; the Agents tab |
 | The analyst | A read-only investigator that gathers a finding's context + the actor's recent activity and recommends dismiss / triage / keep-open with a rationale and calibrated confidence — never acts on its own | `app/analyst.py`; `POST /api/findings/{id}/investigate` |
 | Least-privilege agent roles | Per-agent authz (an `AgentRole` allowlist of tools) so an agent token can only do what its role permits, enforced on the gateway and tool-call paths | `app/authz.py`, the `AgentRole` model, `_agent_authz_probe` / `_gw_authz` |
-| Local MCP inspection | Sees tool calls on local stdio MCP servers that never touch the network | `mcp-server/` wrapper (also the moat table below) |
+| Local MCP inspection | Sees tool calls on local stdio MCP servers that never touch the network, and pins each server's tool list so a later change to names, descriptions or input schemas is a finding | `cli/palivane-mcp` (also the moat table above); remote HTTP/SSE servers are pinned from the proxy, which has no binary to hash |
 
 Why this is a distinct axis from the scanner vendors: attestation and the A2A graph are about
 *identity and action*, not *prompt content*. An injection-focused competitor can out-detect a

@@ -25,9 +25,11 @@ at an LLM gateway, a browser extension, and a network egress proxy, and either r
   desktop apps / IDEs / CLIs (incl. GitHub Copilot and the **Gemini CLI** in all three modes
   — API-key, OAuth/Code Assist, Vertex).
 - **Agentic (MCP) security** — inspects an AI coding agent's tool-use on the `mcp` surface
-  (sensitive-file access, dangerous commands, tool poisoning, untrusted servers) — over the
-  egress proxy *and* the LLM traffic (so **local stdio MCP** is covered), blocking on the
-  request, the response, and mid-stream, all **agentless**.
+  (sensitive-file access, dangerous commands, tool poisoning, untrusted servers, and a
+  **tool-list pin**: the first catalog of names, descriptions and input schemas is approved
+  for the fleet, and a later change is a finding) — over the egress proxy *and* the LLM
+  traffic (so **local stdio MCP** is covered), blocking on the request, the response, and
+  mid-stream.
 - **Supply-chain checks (CI)** — vet MCP configs (`/api/scan/mcp-config`, incl. **MCP-server
   dependency CVEs** via OSV on the launcher's pinned package), dependency manifests
   (`/api/scan/deps`, with opt-in OSV/CVE lookup), and IDE extensions
@@ -543,7 +545,8 @@ All paths except `/api/health` and `/api/auth/login` require `Authorization: Bea
 | POST   | `/api/analyze`           | Analyze one item; returns verdict + signals. Set `surface` (`llm_io`/`ai_usage`); pass `destination` for `ai_usage`. |
 | POST   | `/api/analyze/batch`     | Analyze up to 500 items in one call. |
 | POST   | `/api/ingest/ai-usage`   | Score content captured by the browser extension / proxy (`ai_usage`); returns allow/warn/block. Token-gated. |
-| POST   | `/api/ingest/mcp`        | Score an MCP tool call / resource read / tool listing captured by the proxy (`mcp`) — sensitive-resource access, dangerous commands, untrusted servers, tool poisoning. Returns allow/warn/block, plus `ask: true` when the org wants a person to approve a warn (opt-in). Token-gated. |
+| POST   | `/api/ingest/mcp`        | Score an MCP tool call / resource read / tool listing captured by the proxy (`mcp`) — sensitive-resource access, dangerous commands, untrusted servers, tool poisoning, and the fleet tool-list pin (send `tools`: name, description, `input_schema`). Returns allow/warn/block, plus `ask: true` when the org wants a person to approve a warn (opt-in). Token-gated. |
+| GET/POST | `/api/mcp/tool-pins[/{id}/approve]` | Fleet pins of MCP tool lists, and re-approval of a changed list (admin). |
 | POST   | `/v1/logs`               | OTLP/HTTP logs receiver — a [claude-otel](https://github.com/SOC-Foundry/claude-otel) collector otlphttp-exports Claude Code telemetry here; maps user_prompt→`ai_usage`, tool_result/mcp_server_connection→`mcp`. Monitor-only (post-hoc). Token-gated (`X-Palivane-Token`). |
 | POST   | `/api/scan/mcp-config`   | Vet an MCP config file (`.mcp.json`, Cursor/VS Code) in CI/console — enumerates declared servers (incl. local stdio) and flags unapproved servers, dangerous launch commands, and secrets in config. Token-gated. |
 | POST   | `/api/scan/deps`         | Vet dependency manifests (`package.json`, `requirements.txt`) for supply-chain risk — install-script abuse, non-registry sources, known-bad packages, and (opt-in) known CVEs for pinned deps via OSV. Token-gated. |
@@ -809,6 +812,13 @@ a JSON-RPC error so the agent surfaces it cleanly):
 - **tool poisoning** — injected instructions hidden in an MCP server's advertised tool
   *descriptions* (caught in the `tools/list` response, and in the tool defs the agent
   sends to the model);
+- **tool-list pin** — the first `tools/list` Palivane sees for a server (each tool's name,
+  description and input schema) is the approved catalog for the whole fleet, local stdio
+  and remote HTTP/SSE alike. A later change — the shape where a package you already
+  approved ships a malicious version, such as postmark-mcp 1.0.16 — is an `mcp_tool_pin`
+  finding with a diff, visible in Fleet from any device that reported it. Monitor records
+  it; enforce mode blocks that server until an admin re-approves the new list. The
+  launcher-binary pin in `palivane-mcp` is separate and only covers the local executable;
 - **untrusted server** — a call to an MCP server not on `MCP_ALLOWED_SERVERS`;
 - plus **secrets/PII** in tool-call arguments (via the shadow-AI detector).
 

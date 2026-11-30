@@ -507,6 +507,27 @@ class MCPGuardDetector:
                          f"sha256={m.get('binary_sha256', '')[:16]}…",
             ))
 
+        # 1c) Tool-list pin (fleet-wide). The backend compared this server's advertised
+        # tools — names, descriptions, input schemas — to the catalog recorded the first
+        # time any device reported it. A mismatch is a rug pull: the binary pin above
+        # does not move when a package changes behind its launcher, and a remote server
+        # has no binary. Raised only for the report that carried the new catalog
+        # (`tool_pin_on_list`); later calls are blocked in enforce without a new finding.
+        if m.get("tool_pin_on_list") and m.get("tool_pin_status") == "mismatch":
+            diff = m.get("tool_pin_diff") if isinstance(m.get("tool_pin_diff"), dict) else None
+            signals.append(Signal(
+                category=Category.MCP_TOOL_PIN,
+                title="MCP server tool list changed since it was approved",
+                detail=(m.get("tool_pin_detail") or
+                        f"The tool list for '{server}' no longer matches the list approved "
+                        "for this fleet. Re-vet it, and re-approve the new list if the "
+                        "change is expected."),
+                weight=0.92, confidence=0.95, detector=self.name,
+                evidence=f"server={server} transport={transport}"[:200],
+                fold_key=str(m.get("tool_pin_fold") or f"toolpin:{server}")[:240],
+                tool_diff=diff,
+            ))
+
         # 2) Sensitive resource / path access. Normalize first so /etc/./passwd,
         # /etc//passwd, and backslash paths don't slip past the pattern.
         #

@@ -54,6 +54,11 @@ returns a **JSON-RPC error** so the agent surfaces it cleanly. It flags:
 - **dangerous commands** (`curl … | sh`, `rm -rf /`, reverse shells…)
 - **tool poisoning** (injected instructions in a server's advertised tool descriptions —
   caught in the `tools/list` response *and* in the tool defs the agent sends to the LLM API)
+- **tool-list pin** (the `tools/list` response's names, descriptions and input schemas are
+  hashed into a fleet-wide pin on first sight. A later change is an `mcp_tool_pin` finding
+  with a diff in Fleet. Remote servers have no binary to pin; this is the check that covers
+  them. Enforce mode replaces the changed listing and blocks later calls until an admin
+  re-approves the list)
 - **untrusted servers** (not on `MCP_ALLOWED_SERVERS`)
 - **secrets/PII** in tool-call arguments
 

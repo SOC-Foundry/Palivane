@@ -15,6 +15,8 @@ const CAT_LABEL = {
   confidential_data: "Confidential data",
   unsanctioned_ai: "Unsanctioned AI",
   mcp_untrusted_server: "Untrusted MCP server",
+  mcp_integrity: "MCP binary changed",
+  mcp_tool_pin: "MCP tool list changed",
   sensitive_resource_access: "Sensitive resource access",
   dangerous_command: "Dangerous command",
   tool_poisoning: "Tool poisoning",
@@ -224,6 +226,8 @@ function remediationFor(finding) {
     steps.push("This agent acted outside its role. Add the tool/server to the role's allow-list if legitimate, otherwise investigate, the agent may be compromised or misconfigured.");
   if (cats.has("mcp_untrusted_server"))
     steps.push("Add the server to the per-tenant MCP allowlist if trusted, otherwise block it.");
+  if (cats.has("mcp_tool_pin"))
+    steps.push("Re-vet this server's tools. If the change is expected, re-approve the new list in Fleet; in enforce mode the server stays blocked until you do.");
   if (cats.has("dependency_risk"))
     steps.push("Pin or replace the dependency and review its install scripts before it ships.");
   if (cats.has("prompt_injection") || cats.has("jailbreak") || cats.has("data_exfiltration"))
@@ -355,6 +359,111 @@ function SecretTravel({ finding, isAdmin }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function schemaText(schema) {
+  if (!schema || typeof schema !== "object") return "";
+  if (schema._truncated) return `schema too large to show here${schema.sha256 ? ` (${schema.sha256})` : ""}`;
+  if (schema._oversize) return `schema digest ${schema._oversize}`;
+  const keys = Object.keys(schema);
+  if (!keys.length) return "";
+  try { return JSON.stringify(schema, null, 2); } catch { return ""; }
+}
+
+function moreThan(count, shown, what) {
+  const extra = (count || 0) - shown.length;
+  if (extra <= 0) return null;
+  return <div className="muted">and {extra} more {what}</div>;
+}
+
+// The catalog diff on an mcp_tool_pin signal, and the same shape from Fleet.
+export function ToolListDiff({ diff }) {
+  if (!diff) return null;
+  const added = diff.added || [];
+  const removed = diff.removed || [];
+  const changed = diff.changed || [];
+  if (!added.length && !removed.length && !changed.length) return null;
+
+  function toolBody(t) {
+    const schema = schemaText(t.input_schema);
+    return (
+      <>
+        {t.description ? <pre className="tool-pin-pre">{t.description}</pre> : null}
+        {schema ? <pre className="tool-pin-pre">{schema}</pre> : null}
+      </>
+    );
+  }
+
+  return (
+    <div className="tool-pin-diff">
+      {changed.map((c, i) => (
+        <div key={`c${i}`} className="tool-pin-row tool-pin-chg">
+          <div className="tool-pin-name">changed · {c.name}</div>
+          {c.description && (
+            <>
+              <div className="muted">description was</div>
+              <pre className="tool-pin-pre">{c.description.before || "(empty)"}</pre>
+              <div className="muted">description is now</div>
+              <pre className="tool-pin-pre">{c.description.after || "(empty)"}</pre>
+            </>
+          )}
+          {c.schema && (
+            <>
+              <div className="muted">input schema was</div>
+              <pre className="tool-pin-pre">{schemaText(c.schema.before) || "(none)"}</pre>
+              <div className="muted">input schema is now</div>
+              <pre className="tool-pin-pre">{schemaText(c.schema.after) || "(none)"}</pre>
+            </>
+          )}
+        </div>
+      ))}
+      {moreThan(diff.changed_count, changed, "changed")}
+      {added.map((t, i) => (
+        <div key={`a${i}`} className="tool-pin-row tool-pin-add">
+          <div className="tool-pin-name">added · {t.name}</div>
+          {toolBody(t)}
+        </div>
+      ))}
+      {moreThan(diff.added_count, added, "added")}
+      {removed.map((t, i) => (
+        <div key={`r${i}`} className="tool-pin-row tool-pin-del">
+          <div className="tool-pin-name">removed · {t.name}</div>
+          {toolBody(t)}
+        </div>
+      ))}
+      {moreThan(diff.removed_count, removed, "removed")}
+    </div>
+  );
+}
+
+function ReapprovePin({ pinId }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(false);
+  if (!pinId) return null;
+  async function approve() {
+    setBusy(true); setErr("");
+    try {
+      await api.approveMcpToolPin(pinId);
+      setDone(true);
+    } catch (e) { setErr(cleanError(e)); }
+    finally { setBusy(false); }
+  }
+  if (done) {
+    return (
+      <p className="tune-done">
+        Re-approved. Devices that report this list no longer raise it. This finding stays open until you dismiss it.
+      </p>
+    );
+  }
+  return (
+    <div style={{ marginTop: 8 }}>
+      <button type="button" className="ghost-btn slim" disabled={busy} onClick={approve}>
+        {busy ? "…" : "Re-approve this tool list"}
+      </button>
+      {err && <div className="error" style={{ marginTop: 6 }}>{err}</div>}
     </div>
   );
 }
@@ -620,6 +729,8 @@ export default function FindingDetail({ finding, isAdmin, canWrite = true, analy
                 <span className="signal-score">{Math.round(s.weight * s.confidence * 100)}</span>
               </div>
               <div className="signal-detail">{s.detail}</div>
+              {s.tool_diff && <ToolListDiff diff={s.tool_diff} />}
+              {isAdmin && s.tool_diff?.pin_id && <ReapprovePin pinId={s.tool_diff.pin_id} />}
               {s.evidence && <code className="signal-evidence">{s.evidence}</code>}
               {s.context && (
                 <div className="signal-context">

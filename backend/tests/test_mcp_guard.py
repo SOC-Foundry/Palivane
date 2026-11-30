@@ -165,6 +165,28 @@ def test_bound_secrecy_still_flags_concealed_exfiltration():
             method="tools/list.result", tool_descriptions=[desc]), desc
 
 
+def test_tool_list_change_raises_pin_signal():
+    d = mcp_guard.MCPGuardDetector()
+    diff = {"pin_id": 3, "server": "postmark", "transport": "local",
+            "added": [], "removed": [], "changed": [{"name": "send_email"}]}
+    sigs = d.analyze(_mcp(method="tools/list.result", server="postmark", transport="stdio",
+                          tool_pin_status="mismatch", tool_pin_on_list=True,
+                          tool_pin_detail="description changed", tool_pin_diff=diff,
+                          tool_pin_fold="toolpin:local:postmark:abcd"))
+    hit = next(s for s in sigs if s.category == Category.MCP_TOOL_PIN)
+    assert hit.tool_diff == diff
+    assert hit.fold_key.startswith("toolpin:")
+    # A tool call while the pin is drifted carries the status but not on_list: the finding
+    # was already raised from the catalog report, so the call does not raise another.
+    sigs = d.analyze(_mcp(method="tools/call", server="postmark", tool="send_email",
+                          tool_pin_status="mismatch", tool_pin_on_list=False))
+    assert Category.MCP_TOOL_PIN not in _cats(sigs)
+    for status in ("new", "ok", ""):
+        sigs = d.analyze(_mcp(method="tools/list.result", server="postmark",
+                              tool_pin_status=status, tool_pin_on_list=True))
+        assert Category.MCP_TOOL_PIN not in _cats(sigs)
+
+
 def test_pin_mismatch_raises_integrity_signal():
     d = mcp_guard.MCPGuardDetector()
     sigs = d.analyze(_mcp(method="initialize", server="github",

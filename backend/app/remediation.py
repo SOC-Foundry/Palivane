@@ -42,7 +42,9 @@ def remediation_for(signals: list[dict]) -> list[str]:
         steps.append("Turn off the agent's auto-run / auto-apply (YOLO) setting and require confirmation before it acts.")
     if "dangerous_command" in cats:
         steps.append("Do NOT run the suggested command — review it; a destructive/high-risk shell action was detected.")
-    if "tool_poisoning" in cats or "mcp_untrusted_server" in cats or "sensitive_resource_access" in cats:
+    if "mcp_tool_pin" in cats:
+        steps.append("Re-vet this MCP server's tools. If the change is expected, re-approve the new list in Fleet; in enforce mode the server stays blocked until you do.")
+    if "tool_poisoning" in cats or "mcp_untrusted_server" in cats or "sensitive_resource_access" in cats or "mcp_tool_pin" in cats:
         steps.append("Restrict or remove this MCP server; add only trusted servers to the allowlist and confirm nothing ran.")
     if "dependency_risk" in cats:
         if "osv" in ev or "advisory" in ev:

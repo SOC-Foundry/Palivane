@@ -256,6 +256,11 @@ def _fingerprint(tenant_id, item: AnalysisInput, signals: list[dict]) -> str:
     # into two findings.
     parts = [str(tenant_id or 0), (item.sender or "").strip().lower(), item.channel,
              item.surface.value, item.subject]
+    # A changed tool list is a fact about the server, not about who happened to list it.
+    # Fold those across devices so the fleet gets one finding. Anything else on the same
+    # event (a poisoned description, a dangerous call) still folds per actor as before.
+    if signals and all(s.get("category") == "mcp_tool_pin" for s in signals):
+        parts[1] = ""
     # `fold` is only present on a signal whose evidence cannot tell events apart; leaving it out
     # otherwise keeps every existing finding's fingerprint, so nothing already recorded stops folding.
     parts += sorted(f"{s.get('category','')}|{(s.get('evidence') or '')[:80]}"

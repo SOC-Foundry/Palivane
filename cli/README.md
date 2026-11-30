@@ -320,9 +320,25 @@ resource read, and advertised tool description is inspected (tool poisoning incl
 ```
 
 - **Monitor (default):** report-only, zero interference.
-- **Enforce (`PALIVANE_MCP_ENFORCE=true`):** a risky request is *not forwarded* — the
-  client gets a JSON-RPC error naming the reason; a poisoned `tools/list` result is
-  replaced the same way.
+- **Enforce (`PALIVANE_MCP_ENFORCE=true`, or the org's stance from the console):** a risky
+  request is *not forwarded* — the client gets a JSON-RPC error naming the reason; a
+  poisoned `tools/list` result is replaced the same way.
+
+Two supply-chain pins:
+
+- **Launcher binary**, on the device (`~/.palivane/mcp-pins.json`, keyed by the exact
+  command line). The first run records the sha256 of the resolved executable; a later
+  mismatch is an `mcp_integrity` finding, and enforce mode refuses to start the server
+  until `PALIVANE_MCP_REPIN=1`. For `npx` / `uvx` that hash is the launcher, not the
+  package it fetches.
+- **Tool list**, on the fleet. The first `tools/list` — each tool's name, description and
+  input schema — is pinned for that server across every device (local stdio and remote
+  HTTP/SSE share this check; remote servers have no binary to pin). A later change is an
+  `mcp_tool_pin` finding with a diff of what changed, and it shows in Fleet for the whole
+  org, not only on the device that saw it. Enforce mode does not forward the new list and
+  blocks later tool calls to that server until an admin re-approves the list in Fleet.
+  `PALIVANE_MCP_REPIN` does not accept a tool-list change; that approval is an admin action
+  so one device cannot clear a change for everyone.
 
 Framing is preserved exactly (original bytes forwarded, never re-serialized); non-JSON
 lines and unknown methods pass straight through. `--name`/`PALIVANE_MCP_SERVER` sets the

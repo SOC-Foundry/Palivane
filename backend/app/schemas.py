@@ -147,7 +147,23 @@ class MCPIngest(BaseModel):
     shell_command: str = Field("", max_length=MAX_CONTENT)
     resource: str = ""                                 # URI/path for resources/read
     tool_descriptions: list[str] = Field(default_factory=list, max_length=200)  # advertised tools
+    # The catalog itself: name, description, input schema. None when this event is not a
+    # tools/list (a tool call must not be read as an empty catalog). Empty list means the
+    # server advertised no tools. app/mcp_toolpin.py hashes this for the fleet pin.
+    tools: list[dict] | None = None
     transport: str = "http"                            # http | stdio | via-llm-api
+
+    @field_validator("tools", mode="before")
+    @classmethod
+    def _bound_tools(cls, v):
+        # A bad catalog must not 422 the whole scan (the client would fail open and the
+        # call would go unscored). Drop it; a real list is capped so one server cannot
+        # pin an unbounded payload.
+        if v is None or not isinstance(v, list):
+            return None
+        # Cap the payload. The pin sorts and keeps 200, so this has to be past that or a
+        # reordering of a long list would look like a different catalog.
+        return [t for t in v[:400] if isinstance(t, dict)]
     user: str = ""                                     # end-user identity
     # Local-server supply-chain verification (palivane-mcp): the wrapped command line, the
     # sha256 of its resolved binary, and how it compared to the recorded pin (TOFU).

@@ -1637,11 +1637,40 @@ def extract_mcp_activity(body: bytes | str) -> dict | None:
             return {"method": method}
         result = j.get("result")
         if isinstance(result, dict) and isinstance(result.get("tools"), list):
-            descs = [t.get("description", "") for t in result["tools"]
-                     if isinstance(t, dict) and t.get("description")]
-            if descs:
-                return {"method": "tools/list.result", "tool_descriptions": descs}
+            listed = result["tools"]
+            descs, records = [], []
+            for t in listed:
+                if not isinstance(t, dict):
+                    continue
+                desc = t.get("description") if isinstance(t.get("description"), str) else ""
+                if desc:
+                    descs.append(desc)
+                name = t.get("name") if isinstance(t.get("name"), str) else ""
+                if name.strip():
+                    schema = t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {}
+                    records.append({"name": name.strip()[:200],
+                                    "description": desc[:4000],
+                                    "input_schema": _bound_tool_schema(schema)})
+            # An explicit tools array, including an empty one: the fleet pin treats a
+            # catalog that dropped every tool as a change. No `tools` key, no catalog.
+            if records or descs or not listed:
+                return {"method": "tools/list.result", "tool_descriptions": descs,
+                        "tools": records}
     return None
+
+
+def _bound_tool_schema(schema) -> dict:
+    """Input schema for the fleet pin. Over the size cap, a digest, so a change is
+    still visible without posting the whole document."""
+    if not isinstance(schema, dict):
+        return {}
+    try:
+        raw = json.dumps(schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    except (TypeError, ValueError):
+        return {}
+    if len(raw.encode()) <= 8000:
+        return schema
+    return {"_oversize": hashlib.sha256(raw.encode()).hexdigest()}
 
 
 def extract_tool_defs(body: bytes | str) -> list[dict]:

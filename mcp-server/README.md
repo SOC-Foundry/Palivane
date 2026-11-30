@@ -97,8 +97,10 @@ triage/sync* is required for the last two; a read-only key gets a refusal that s
 `palivane-mcp-guard` (installed by `install.sh`, also available under its original name
 `palivane-mcp`) is **the opposite direction**. It wraps a *third-party* MCP server and
 inspects what that server is being asked to do — dangerous commands, sensitive resource
-reads, tool poisoning, secrets in arguments — because a local stdio server never touches
-the network and the egress proxy cannot see it.
+reads, tool poisoning, secrets in arguments — and pins the tool list (names, descriptions,
+input schemas) the first time it is advertised, because a local stdio server never touches
+the network and the egress proxy cannot see it. A later change to that list is a finding
+for the whole fleet; remote HTTP/SSE servers are pinned the same way from the proxy.
 
 ```json
 {"mcpServers": {"github": {

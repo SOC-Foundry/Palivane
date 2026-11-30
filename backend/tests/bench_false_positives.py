@@ -53,7 +53,7 @@ FP_SEVERITIES = {"low", "suspicious", "high", "critical"}
 DLP_CATEGORIES = {
     "secret_leak", "pii_exposure", "confidential_data", "source_code_leak",
     "prompt_injection", "jailbreak", "data_exfiltration",
-    "mcp_untrusted_server", "mcp_integrity", "sensitive_resource_access",
+    "mcp_untrusted_server", "mcp_integrity", "mcp_tool_pin", "sensitive_resource_access",
     "dangerous_command", "tool_poisoning", "unsafe_autonomy", "credential_at_rest",
     "data_oversharing", "agent_authz", "dependency_risk",
 }
