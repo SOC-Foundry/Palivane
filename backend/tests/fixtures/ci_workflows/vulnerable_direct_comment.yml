@@ -1,0 +1,21 @@
+# Outsider comment body interpolated straight into Claude, with a wildcard bypass
+# and a write token. This is the critical PromptPwnd shape.
+name: claude on comments
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  respond:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_non_write_users: "*"
+          prompt: |
+            Reply to this comment:
+            ${{ github.event.comment.body }}

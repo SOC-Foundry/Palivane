@@ -14,6 +14,14 @@ put AI agents in the blast radius:
   * AI agents running in CI (Claude Code, Codex, Gemini, aider, …, as actions or CLIs) —
     inventory for shadow-AI discovery, and a hard flag when a step hands one deploy/cloud
     credentials or runs it with autonomy flags (--dangerously-skip-permissions, --yolo)
+  * PromptPwnd: untrusted issue, pull request, comment, review, discussion, or commit
+    text wired into an AI step's prompt. Direct `${{ github.event.issue.body }}`
+    interpolation counts, and so do indirect hops through env vars and step outputs.
+    Severity follows the trigger (who can write the text) and the token (write scopes,
+    omitted permissions, secrets the agent can read). Claude Code and Codex refuse
+    outsiders unless allowed_non_write_users / allow-users is '*'; that gate lowers
+    the rating. GitLab jobs that paste CI_MERGE_REQUEST_DESCRIPTION or CI_COMMIT_MESSAGE
+    into an agent get the same check.
 
 GitLab CI (.gitlab-ci.yml) gets the same treatment with its own shapes:
 
@@ -49,6 +57,7 @@ _AI_ACTIONS = {
     "openai/codex-action": "Codex",
     "google-github-actions/run-gemini-cli": "Gemini CLI",
     "google-gemini/gemini-cli-action": "Gemini CLI",
+    "actions/ai-inference": "GitHub AI Inference",
 }
 # CLI invocations in `run:` steps that mean an AI agent is executing in CI.
 _AI_CLIS = [
@@ -125,6 +134,450 @@ def _ai_in_step(step: dict) -> str | None:
     return None
 
 
+# --- PromptPwnd: untrusted event text wired into an AI prompt -----------------------
+# GitHub expands ${{ }} before the step runs, so an expression in a prompt, an env
+# value, or a GITHUB_OUTPUT write is the attacker's text sitting in the agent's input.
+# What this deliberately does not do: treat the ambient GITHUB_EVENT_PATH (present in
+# every job) as a flow unless the step reads it, and do not flag an agent that only
+# receives an issue number and might later call `gh issue view`. The second is the
+# recommended shape; the text is not in the workflow.
+
+_EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+# Fields an outside user can write. Checkout SHAs and issue numbers are not text.
+_UNTRUSTED_PATH = re.compile(
+    r"github\.head_ref\b"
+    r"|github\.event\.comment\.body\b"
+    r"|github\.event\.review\.body\b"
+    r"|github\.event\.review_comment\.body\b"
+    r"|github\.event\.issue\.(?:title|body)\b"
+    r"|github\.event\.pull_request\.(?:title|body)\b"
+    r"|github\.event\.pull_request\.head\.(?:ref|label)\b"
+    r"|github\.event\.pull_request\.head\.repo\.default_branch\b"
+    r"|github\.event\.discussion\.(?:title|body)\b"
+    r"|github\.event\.head_commit\.(?:message|author\.(?:name|email))\b"
+    r"|github\.event\.commits(?:\[[^\]]*\])?\.(?:message|author\.(?:name|email))\b"
+    r"|github\.event\.pages(?:\[[^\]]*\])?\.page_name\b"
+    r"|github\.event\.workflow_run\.(?:display_title|head_commit\.message)\b"
+    r"|github\.event\.client_payload(?:\.[A-Za-z0-9_\-]+)*"
+    r"|github\.event\.inputs\.[A-Za-z0-9_\-]+",
+    re.I)
+# toJSON(github.event.issue) and friends: the whole object includes title and body.
+# A dotted field (issue.number, pull_request.head.sha) is left to the list above.
+_WHOLE_OBJECT = re.compile(
+    r"github\.event\.(?:issue|comment|review|review_comment|discussion|"
+    r"pull_request|head_commit)\b(?!\.)",
+    re.I)
+_SHELL_VAR = re.compile(
+    r"\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}"
+    r"|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]*)?\}"
+    r"|(?<!\$)\$([A-Za-z_][A-Za-z0-9_]*)\b")
+_OUTPUT_REF = re.compile(
+    r"steps\.([A-Za-z0-9_-]+)\.outputs(?:\.([A-Za-z0-9_-]+))?"
+    r"|steps\[['\"]([A-Za-z0-9_-]+)['\"]\]\.outputs(?:\.([A-Za-z0-9_-]+))?")
+_OUTPUT_ASSIGN = re.compile(
+    r"(?:echo|printf)\s+['\"]?([A-Za-z0-9_-]+)=(.*?)\s*>>\s*['\"]?\$\{?GITHUB_OUTPUT\}?")
+_HEREDOC_OPEN = re.compile(
+    r"(?:echo|printf)\s+['\"]?([A-Za-z0-9_-]+)<<([^'\"\s]+)['\"]?\s*>>\s*"
+    r"['\"]?\$\{?GITHUB_OUTPUT\}?")
+_SET_OUTPUT = re.compile(r"::set-output\s+name=([A-Za-z0-9_-]+)::(.*)$")
+_EVENT_FILE = re.compile(r"GITHUB_EVENT_PATH|github\.event_path")
+# Env names that exist to carry the text an agent is asked to read. A job-level
+# ISSUE_BODY is the Gemini triage shape even when the prompt file is not in this YAML.
+_PROMPTISH_ENV = re.compile(
+    r"(?:^|_)(?:ISSUE|PULL|PR|COMMENT|REVIEW|DISCUSSION|COMMIT|TITLE|BODY|PROMPT|"
+    r"MESSAGE|PAGE)(?:_|$)",
+    re.I)
+_EXTERNAL_TRIGGERS = {
+    "issues", "issue_comment", "pull_request_target",
+    "pull_request_review", "pull_request_review_comment",
+    "discussion", "discussion_comment", "workflow_run",
+}
+# These actions no-op for users without write access unless the workflow opts out.
+_GATED_ACTION_PREFIXES = (
+    "anthropics/claude-code-action",
+    "anthropics/claude-code-base-action",
+    "openai/codex-action",
+)
+_ALLOWLIST_KEYS = {"allowed-non-write-users", "allow-users"}
+# contribution = weight * confidence, then saturating-OR with the co-firing
+# ci_ai_agent signal (0.35 * 0.9). Bands, including that inventory signal:
+#   external + write/secrets  -> critical (fails a build at the default threshold)
+#   external + default token  -> high
+#   external + explicit read, no secrets -> suspicious
+#   Claude/Codex default gate (write users only) stays a step below external
+_PI_WEIGHT = {
+    ("external", "high"): 0.92,
+    ("external", "medium"): 0.72,
+    ("external", "low"): 0.44,
+    ("gated", "high"): 0.74,
+    ("gated", "medium"): 0.58,
+    ("gated", "low"): 0.40,
+    ("pr", "high"): 0.78,
+    ("pr", "medium"): 0.60,
+    ("pr", "low"): 0.42,
+    ("trusted", "high"): 0.68,
+    ("trusted", "medium"): 0.52,
+    ("trusted", "low"): 0.40,
+}
+_PI_FIX = (
+    "Keep issue, pull request, and comment text out of the prompt, including env vars "
+    "and step outputs that carry it. Pass an identifier instead, grant read-only "
+    "permissions, keep secrets off the job, and do not set allowed_non_write_users "
+    "or allow-users to '*'."
+)
+_GL_UNTRUSTED_VAR = re.compile(
+    r"\$\{?(CI_MERGE_REQUEST_TITLE|CI_MERGE_REQUEST_DESCRIPTION|"
+    r"CI_COMMIT_MESSAGE|CI_COMMIT_TITLE|CI_COMMIT_DESCRIPTION)\b\}?")
+
+CHECK_CI_PROMPT = "ci_prompt_injection"
+
+
+def _normalize_expr(expr: str) -> str:
+    s = re.sub(r"\s+", "", expr or "")
+    return re.sub(r"\[['\"]([A-Za-z0-9_\-]+)['\"]\]", r".\1", s)
+
+
+def _untrusted_paths(text: str) -> list[str]:
+    """Attacker-controlled context paths inside ${{ }} expressions, in order."""
+    found: list[str] = []
+    for expr in _EXPR.findall(text or ""):
+        compact = _normalize_expr(expr)
+        for m in _UNTRUSTED_PATH.finditer(compact):
+            path = m.group(0)
+            if path not in found:
+                found.append(path)
+        for m in _WHOLE_OBJECT.finditer(compact):
+            path = m.group(0)
+            if path not in found:
+                found.append(path)
+    return found
+
+
+def _var_refs(text: str) -> set[str]:
+    names: set[str] = set()
+    for m in _SHELL_VAR.finditer(text or ""):
+        names.add(next(g for g in m.groups() if g))
+    return names
+
+
+def _output_refs(text: str) -> list[tuple[str, str | None]]:
+    """steps.<id>.outputs.<name> references that GitHub will actually expand."""
+    refs: list[tuple[str, str | None]] = []
+    for expr in _EXPR.findall(text or ""):
+        for m in _OUTPUT_REF.finditer(_normalize_expr(expr)):
+            sid = m.group(1) or m.group(3)
+            key = m.group(2) if m.group(1) else m.group(4)
+            refs.append((sid, key))
+    return refs
+
+
+def _text_reaches(text: str, tainted_vars: set[str],
+                  prior: dict[str, set[str]]) -> bool:
+    if _untrusted_paths(text):
+        return True
+    if _var_refs(text) & tainted_vars:
+        return True
+    for sid, key in _output_refs(text):
+        outs = prior.get(sid) or set()
+        if "*" in outs or (key and key in outs) or (key is None and outs):
+            return True
+    return False
+
+
+def _is_delim_line(line: str, delim: str) -> bool:
+    s = line.strip()
+    s = re.sub(r"^(?:echo|printf)\s+", "", s).strip()
+    s = s.strip("'\"")
+    s = re.sub(r"\s*>>.*$", "", s).strip().strip("'\"")
+    return s == delim
+
+
+def _tainted_output_names(run: str, tainted_vars: set[str],
+                          prior: dict[str, set[str]]) -> set[str]:
+    """Output names this step publishes from untrusted input.
+
+    '*' means the step writes GITHUB_OUTPUT from untrusted data but the name could
+    not be isolated (a brace-group redirect, a random heredoc delimiter). A step that
+    writes a named safe output and only mentions untrusted text elsewhere is not
+    starred — the named assignments are what the next step can read.
+    """
+    if not run:
+        return set()
+    tainted: set[str] = set()
+    parsed = False
+    lines = run.splitlines() or [run]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        hm = _HEREDOC_OPEN.search(line)
+        if hm:
+            parsed = True
+            name, delim = hm.group(1), hm.group(2)
+            hit = False
+            i += 1
+            while i < len(lines) and not _is_delim_line(lines[i], delim):
+                if _text_reaches(lines[i], tainted_vars, prior):
+                    hit = True
+                i += 1
+            if hit:
+                tainted.add(name)
+            i += 1
+            continue
+        sm = _SET_OUTPUT.search(line)
+        if sm:
+            parsed = True
+            if _text_reaches(sm.group(2), tainted_vars, prior):
+                tainted.add(sm.group(1))
+            i += 1
+            continue
+        am = _OUTPUT_ASSIGN.search(line)
+        if am:
+            parsed = True
+            if _text_reaches(am.group(2), tainted_vars, prior):
+                tainted.add(am.group(1))
+            i += 1
+            continue
+        i += 1
+    writes = "GITHUB_OUTPUT" in run or "set-output" in run
+    if not tainted and not parsed and writes and _text_reaches(run, tainted_vars, prior):
+        tainted.add("*")
+    return tainted
+
+
+def _env_map(block) -> dict[str, str]:
+    if not isinstance(block, dict):
+        return {}
+    return {str(k): "" if v is None else str(v) for k, v in block.items()}
+
+
+def _prompt_text(step: dict) -> str:
+    """Where an AI step assembles its prompt: the run body and action inputs.
+
+    Env values are a separate hop (they hold the text; the prompt names the var),
+    so they are not part of this string.
+    """
+    parts = [str(step.get("run") or "")]
+    block = step.get("with")
+    if isinstance(block, dict):
+        parts.extend(f"{k}={v}" for k, v in block.items())
+    return "\n".join(parts)
+
+
+def _trigger_names(doc: dict) -> set[str]:
+    # YAML 1.1 loads an unquoted `on:` as the boolean True.
+    on = doc.get("on", doc.get(True))
+    if isinstance(on, str):
+        return {on}
+    if isinstance(on, (list, dict)):
+        return {str(t) for t in on}
+    return set()
+
+
+def _trigger_class(names: set[str]) -> str:
+    if names & _EXTERNAL_TRIGGERS:
+        return "external"
+    if "pull_request" in names:
+        return "pr"
+    return "trusted"
+
+
+def _perms_write(perms) -> bool:
+    if isinstance(perms, str):
+        return perms.lower() == "write-all"
+    if isinstance(perms, dict):
+        return any(str(v).strip().lower() == "write" for v in perms.values())
+    return False
+
+
+def _write_mode(doc: dict, job: dict) -> str:
+    """'write', 'read', or 'default' when the permissions key is absent.
+
+    Job permissions replace the workflow block; GitHub does not merge the two.
+    """
+    if isinstance(job, dict) and "permissions" in job and job.get("permissions") is not None:
+        return "write" if _perms_write(job.get("permissions")) else "read"
+    if "permissions" in doc and doc.get("permissions") is not None:
+        return "write" if _perms_write(doc.get("permissions")) else "read"
+    return "default"
+
+
+def _secret_names(*blobs: str) -> list[str]:
+    """Secret names an AI step can read. Model keys count: PromptPwnd's demonstrated
+    leak was the model key and the GitHub token, not only cloud credentials."""
+    found: list[str] = []
+    for blob in blobs:
+        for name in _SECRET_REF.findall(blob or ""):
+            if name not in found:
+                found.append(name)
+        if re.search(r"\bgithub\.token\b", blob or "") and "GITHUB_TOKEN" not in found:
+            found.append("GITHUB_TOKEN")
+    return found
+
+
+def _is_wildcard(val) -> bool:
+    if isinstance(val, list):
+        return any(_is_wildcard(v) for v in val)
+    parts = re.split(r"[\s,]+", str(val).strip().strip("'\""))
+    return "*" in parts or "all" in {p.lower() for p in parts}
+
+
+def _uses_name(step: dict) -> str:
+    return str(step.get("uses") or "").lower().split("@", 1)[0]
+
+
+def _with_block(step: dict) -> dict:
+    block = step.get("with")
+    return block if isinstance(block, dict) else {}
+
+
+def _star_bypass(step: dict) -> bool:
+    for key, val in _with_block(step).items():
+        norm = str(key).lower().replace("_", "-")
+        if norm in _ALLOWLIST_KEYS and _is_wildcard(val):
+            return True
+    return False
+
+
+def _action_gates_outsiders(step: dict) -> bool:
+    uses = _uses_name(step)
+    return any(uses == p or uses.startswith(p + "/") for p in _GATED_ACTION_PREFIXES)
+
+
+def _exposure(trigger_class: str, step: dict) -> str:
+    """Who can actually put text in front of this agent.
+
+    Claude Code and Codex ignore outsiders by default. pull_request plus a '*'
+    allowlist lets fork authors through that gate; a push-only workflow does not
+    gain outsiders just because the allowlist is open.
+    """
+    if (_action_gates_outsiders(step) and not _star_bypass(step)
+            and trigger_class == "external"):
+        return "gated"
+    if _star_bypass(step) and trigger_class == "pr":
+        return "external"
+    return trigger_class
+
+
+def _agent_opens_tools(step: dict) -> bool:
+    """Action settings that hand the model a GitHub tool or drop its sandbox."""
+    for key, val in _with_block(step).items():
+        norm = str(key).lower().replace("_", "-")
+        sv = str(val).strip().lower()
+        if norm == "enable-github-mcp" and sv in {"true", "yes", "1"}:
+            return True
+        if norm == "safety-strategy" and sv == "unsafe":
+            return True
+        if norm == "sandbox" and sv == "danger-full-access":
+            return True
+    return False
+
+
+def _privilege(write_mode: str, secrets: list[str], opens_tools: bool) -> str:
+    if write_mode == "write" or secrets or opens_tools:
+        return "high"
+    if write_mode == "default":
+        return "medium"
+    return "low"
+
+
+def _flow_confidence(kinds: set[str]) -> float:
+    if "direct" in kinds:
+        return 0.9
+    # The prompt names the var or output, or the AI step's own env holds the text.
+    if kinds & {"env-ref", "step-env", "output", "event-file"}:
+        return 0.88
+    return 0.72  # prompt-shaped env inherited from the job, never named in the prompt
+
+
+def _flows_for_step(step: dict, scope_env: dict[str, str], step_env: dict[str, str],
+                    prior: dict[str, set[str]]) -> list[tuple[str, str]]:
+    prompt = _prompt_text(step)
+    merged = dict(scope_env)
+    merged.update(step_env)
+    tainted = {k: _untrusted_paths(v) for k, v in merged.items()}
+    tainted = {k: v for k, v in tainted.items() if v}
+    flows: list[tuple[str, str]] = []
+    direct = _untrusted_paths(prompt)
+    if direct:
+        flows.append(("direct", "direct " + ", ".join(direct[:6])))
+    refs = _var_refs(prompt)
+    for name in sorted(tainted):
+        shown = ", ".join(tainted[name][:4])
+        if name in refs:
+            flows.append(("env-ref", f"env {name}={shown}"))
+        elif name in step_env:
+            flows.append(("step-env", f"env {name}={shown}"))
+        elif _PROMPTISH_ENV.search(name):
+            flows.append(("inherited", f"env {name}={shown}"))
+    if _EVENT_FILE.search(prompt):
+        flows.append(("event-file", "event file GITHUB_EVENT_PATH"))
+    seen_out: set[str] = set()
+    for sid, key in _output_refs(prompt):
+        outs = prior.get(sid) or set()
+        if not ("*" in outs or (key and key in outs) or (key is None and outs)):
+            continue
+        if key and (key in outs or "*" in outs):
+            shown = key
+        else:
+            shown = ",".join(sorted(outs))
+        label = f"output steps.{sid}.outputs.{shown}"
+        if label not in seen_out:
+            seen_out.add(label)
+            flows.append(("output", label))
+    return flows
+
+
+def _pi_detail(tool: str, where: str, evidence: str, exposure: str, privilege: str,
+               secrets: list[str], triggers: set[str], gitlab: bool) -> str:
+    trig = ", ".join(sorted(triggers)) or "unspecified"
+    if gitlab:
+        who = ("a merge request can supply the text"
+               if exposure == "external"
+               else "only someone who can push the branch can supply the text")
+        power = ("credential-shaped variables are in the job"
+                 if privilege == "high"
+                 else "no credential-shaped variables are referenced")
+    else:
+        who = {
+            "external": "someone outside the repo can fire it",
+            "gated": "the action runs it only for users with write access",
+            "pr": "outside contributors can open the pull request; fork runs usually "
+                  "have no secrets",
+            "trusted": "only people who can already push or dispatch it can supply the text",
+        }[exposure]
+        if privilege == "high":
+            bit = f" ({', '.join(secrets[:4])})" if secrets else ""
+            power = f"the job can write or the agent can read secrets{bit}"
+        elif privilege == "medium":
+            power = "permissions are unset, so the default token may be writable"
+        else:
+            power = "the token is read-only and the agent step has no secrets"
+    return (
+        f"{tool} (step {where}) is prompted with untrusted text: {evidence}. "
+        f"Trigger {trig}: {who}; {power}. PromptPwnd — that text can redirect the agent "
+        f"at whatever this job can do. {_PI_FIX}"
+    )
+
+
+def _gitlab_untrusted_vars(text: str) -> list[str]:
+    found: list[str] = []
+    for m in _GL_UNTRUSTED_VAR.finditer(text or ""):
+        if m.group(1) not in found:
+            found.append(m.group(1))
+    return found
+
+
+def _ai_in_text(raw: str) -> str | None:
+    low = raw.lower()
+    for prefix, tool in _AI_ACTIONS.items():
+        if prefix in low:
+            return tool
+    for pat, tool in _AI_CLIS:
+        if pat.search(raw):
+            return tool
+    return None
+
+
 class CIGuardDetector:
     name = "ci_guard"
     surfaces: set[Surface] = {Surface.CI}
@@ -149,6 +602,7 @@ class CIGuardDetector:
         signals += self._reusable_secrets(doc)
         signals += self._runners(doc)
         signals += self._ai_steps(doc)
+        signals += self._prompt_injection(doc)
         return signals
 
     # --- rules -------------------------------------------------------------------
@@ -305,6 +759,57 @@ class CIGuardDetector:
                         check="unsafe_autonomy"))
         return out
 
+    def _pi_signal(self, *, tool: str, where: str, flows: list[tuple[str, str]],
+                   exposure: str, privilege: str, secrets: list[str],
+                   triggers: set[str], gitlab: bool = False) -> Signal:
+        evidence = "; ".join(ev for _, ev in flows)
+        if len(evidence) > 240:
+            evidence = evidence[:237] + "..."
+        kinds = {k for k, _ in flows}
+        return Signal(
+            category=Category.CI_WORKFLOW_RISK, title="Prompt injection into AI step",
+            detail=_pi_detail(tool, where, evidence, exposure, privilege, secrets,
+                              triggers, gitlab),
+            weight=_PI_WEIGHT[(exposure, privilege)],
+            confidence=_flow_confidence(kinds),
+            detector=self.name, evidence=evidence, check=CHECK_CI_PROMPT)
+
+    def _prompt_injection(self, doc: dict) -> list[Signal]:
+        triggers = _trigger_names(doc)
+        trigger_class = _trigger_class(triggers)
+        wf_env = _env_map(doc.get("env"))
+        out: list[Signal] = []
+        for jname, job in _jobs(doc).items():
+            if not isinstance(job, dict):
+                continue
+            job_env = _env_map(job.get("env"))
+            scope = {**wf_env, **job_env}
+            prior: dict[str, set[str]] = {}
+            write_mode = _write_mode(doc, job)
+            wf_blob = "\n".join(f"{k}={v}" for k, v in wf_env.items())
+            job_blob = "\n".join(f"{k}={v}" for k, v in job_env.items())
+            for step in _steps(job):
+                step_env = _env_map(step.get("env"))
+                merged = {**scope, **step_env}
+                tainted_names = {k for k, v in merged.items() if _untrusted_paths(v)}
+                tool = _ai_in_step(step)
+                if tool:
+                    flows = _flows_for_step(step, scope, step_env, prior)
+                    if flows:
+                        secrets = _secret_names(wf_blob, job_blob, _step_text(step))
+                        where = f"{jname}/{step.get('name') or step.get('uses') or 'run'}"
+                        out.append(self._pi_signal(
+                            tool=tool, where=where, flows=flows,
+                            exposure=_exposure(trigger_class, step),
+                            privilege=_privilege(write_mode, secrets,
+                                                 _agent_opens_tools(step)),
+                            secrets=secrets, triggers=triggers))
+                sid = str(step.get("id") or "")
+                if sid:
+                    prior[sid] = _tainted_output_names(
+                        str(step.get("run") or ""), tainted_names, prior)
+        return out
+
     # --- GitLab CI -----------------------------------------------------------------
 
     @staticmethod
@@ -430,6 +935,20 @@ class CIGuardDetector:
                                    "agent's context.",
                             weight=0.8, confidence=0.85, detector=self.name,
                             evidence=", ".join(risky[:5]), check="ci_secrets_to_ai"))
+                    gl_vars = _gitlab_untrusted_vars(text)
+                    if gl_vars:
+                        # The predefined variable is only a flow when this job's script
+                        # or variables block names it. GitLab injects CI_COMMIT_MESSAGE
+                        # into every job; that ambient copy is not itself a finding.
+                        exposure = "external" if self._job_matches_mr(job, doc) else "trusted"
+                        signals.append(self._pi_signal(
+                            tool=aitool, where=name,
+                            flows=[("env-ref", "env " + ", ".join(gl_vars))],
+                            exposure=exposure,
+                            privilege="high" if risky else "medium",
+                            secrets=risky, triggers={"merge_request_event"}
+                            if exposure == "external" else {"pipeline"},
+                            gitlab=True))
                     break
             m = _AUTONOMY_FLAGS.search(text)
             if m:
@@ -560,4 +1079,27 @@ class CIGuardDetector:
                 detail="An agent autonomy flag appears in an unparseable workflow file.",
                 weight=0.6, confidence=0.7, detector=self.name,
                 evidence=_AUTONOMY_FLAGS.search(raw).group(0), check="unsafe_autonomy"))
+        tool = _ai_in_text(raw)
+        paths = _untrusted_paths(raw)
+        if tool and paths:
+            # Permissions and triggers can't be trusted in a file that did not parse,
+            # so this stays under the critical line even when the text looks privileged.
+            hot = bool(re.search(
+                r"pull_request_target|issue_comment|\bissues\s*:|"
+                r"pull_request_review|discussion", raw))
+            privileged = bool(re.search(r"write-all|:\s*write\b|secrets\.", raw))
+            if hot and privileged:
+                weight = 0.8
+            elif hot or privileged:
+                weight = 0.62
+            else:
+                weight = 0.45
+            evidence = "direct " + ", ".join(paths[:4])
+            out.append(Signal(
+                category=Category.CI_WORKFLOW_RISK, title="Prompt injection into AI step",
+                detail=(f"{tool} is prompted with untrusted text ({evidence}). The workflow "
+                        "did not parse as YAML, so token permissions were not rated and this "
+                        f"stays below a confirmed critical. {_PI_FIX}"),
+                weight=weight, confidence=0.62, detector=self.name,
+                evidence=evidence, check=CHECK_CI_PROMPT))
         return out

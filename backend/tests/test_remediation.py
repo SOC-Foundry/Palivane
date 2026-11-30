@@ -15,6 +15,14 @@ def test_remediation_steps_by_category():
     steps = remediation_for([{"category": "data_oversharing", "title": "oversharing"}])
     assert any("permission" in s.lower() or "need-to-know" in s.lower() for s in steps)
 
+    steps = remediation_for([{
+        "category": "ci_workflow_risk",
+        "title": "Prompt injection into AI step",
+        "detail": "PromptPwnd — untrusted text reaches the agent.",
+        "evidence": "direct github.event.issue.body",
+    }])
+    assert any("untrusted" in s.lower() and "allowed_non_write_users" in s for s in steps)
+
     assert remediation_for([]) == []
 
 

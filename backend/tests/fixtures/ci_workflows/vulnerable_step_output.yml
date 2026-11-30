@@ -1,0 +1,21 @@
+# Pull-request text is copied to a step output, then expanded into the agent prompt.
+# pull_request_target runs that prompt with the base repository's token.
+name: summarize pr
+on: pull_request_target
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    steps:
+      - id: pr
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: echo "text=${TITLE} ${BODY}" >> "$GITHUB_OUTPUT"
+      - uses: google-gemini/gemini-cli-action@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        with:
+          prompt: |
+            Summarize this pull request:
+            ${{ steps.pr.outputs.text }}
