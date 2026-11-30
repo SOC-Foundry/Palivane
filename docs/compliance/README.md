@@ -24,6 +24,10 @@ context: separation-of-duties controls are replaced by documented compensating c
 
 Questionnaire: [CAIQ-style responses](caiq.md) (hand this + the DPA + /security to reviewers).
 
+Product control mapping (what a customer's enabled checks cover, and the evidence pack
+that exports it): [ISO/IEC 42001, MITRE ATLAS, and the other frameworks](framework-mapping.md).
+That page is a mapping of detection checks. It is not a certification.
+
 ## Compliance calendar
 
 | Cadence | Activity | Evidence |

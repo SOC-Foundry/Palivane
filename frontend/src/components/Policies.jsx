@@ -14,6 +14,43 @@ const PRESET_DISABLED = { strict: [], balanced: [], monitor: [] };
 
 const BLANK = { scope: "group", match: "", channel: "", label: "", disabled_checks: [], enforce: "inherit" };
 
+// Codes rendered on each check, in the order the coverage report lists frameworks.
+const FW_CHIPS = [
+  ["owasp_llm", "fw-owasp", "OWASP Top 10 for LLM Applications 2026", (c) => c],
+  ["owasp_agentic", "fw-agentic", "OWASP Top 10 for Agentic Applications 2026", (c) => c],
+  ["nist_ai_rmf", "fw-nist", "NIST AI RMF 1.0", (c) => `NIST ${c}`],
+  ["eu_ai_act", "fw-eu", "EU AI Act", (c) => `EU ${c}`],
+  ["iso_42001", "fw-iso", "ISO/IEC 42001:2023 Annex A", (c) => c],
+  ["mitre_atlas", "fw-atlas", "MITRE ATLAS 2026.11", (c) => c],
+];
+const FW_NAMES = {
+  owasp_llm: "OWASP LLM",
+  owasp_agentic: "OWASP Agentic",
+  nist_ai_rmf: "NIST AI RMF",
+  eu_ai_act: "EU AI Act",
+  iso_42001: "ISO/IEC 42001",
+  mitre_atlas: "MITRE ATLAS",
+};
+
+// covered = a mapped control with a check on. gap = mapped, every check off.
+// not mapped = the framework publishes the control and no check addresses it.
+// ATLAS's total is the techniques these checks address, not the whole matrix,
+// so its line says "mapped techniques" rather than "of N covered".
+function coverageLine(f) {
+  const unmapped = f.total - f.mapped;
+  const gaps = f.mapped - f.covered;
+  if (f.framework === "mitre_atlas") {
+    return gaps
+      ? `${f.covered} of ${f.total} mapped techniques`
+      : `${f.total} mapped techniques`;
+  }
+  if (!unmapped && !gaps) return `${f.covered} of ${f.total} covered`;
+  const parts = [`${f.covered} covered`];
+  if (gaps) parts.push(`${gaps} off`);
+  if (unmapped) parts.push(`${unmapped} not mapped`);
+  return parts.join(" · ");
+}
+
 // How long ago an ISO timestamp was, coarsely, for the exceptions queue.
 function age(ts) {
   if (!ts) return "-";
@@ -39,10 +76,13 @@ export default function Policies({ tenant, onTenant }) {
   const [showResolved, setShowResolved] = useState(false);
   const [note, setNote] = useState("");        // shared approve/deny note
   const [tab, setTab] = useState("checks");
+  const [report, setReport] = useState(null);
 
   const load = useCallback(async () => {
     try { setCat(await api.policies()); }
     catch (e) { setErr(String(e.message || e).replace(/^\d+:\s*/, "")); }
+    try { setReport(await api.complianceReport()); }
+    catch { setReport(null); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -89,16 +129,20 @@ export default function Policies({ tenant, onTenant }) {
     persist(d, key);
   }
 
-  async function downloadCompliance() {
+  async function downloadCsv(kind) {
     setErr(null);
     try {
-      const csv = await api.complianceCsv();
+      const csv = kind === "evidence" ? await api.evidenceCsv(30) : await api.complianceCsv();
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const a = document.createElement("a");
-      a.href = url; a.download = "palivane-compliance.csv";
+      a.href = url;
+      a.download = kind === "evidence" ? "palivane-evidence.csv" : "palivane-compliance.csv";
       a.click();
       URL.revokeObjectURL(url);
-    } catch (e) { setErr("Couldn't build the compliance report: " + String(e.message || e)); }
+    } catch (e) {
+      const what = kind === "evidence" ? "evidence pack" : "compliance report";
+      setErr(`Couldn't build the ${what}: ` + String(e.message || e));
+    }
   }
   function applyPreset(name) {
     persist(new Set(PRESET_DISABLED[name] || []), `preset:${name}`);
@@ -147,9 +191,13 @@ export default function Policies({ tenant, onTenant }) {
               {p}
             </button>
           ))}
-          <button className="ghost-btn" onClick={downloadCompliance}
-                  title="OWASP LLM Top 10, OWASP Agentic, NIST AI RMF, EU AI Act, coverage from your live policy">
+          <button className="ghost-btn" onClick={() => downloadCsv("report")}
+                  title="OWASP LLM Top 10, OWASP Agentic, NIST AI RMF, EU AI Act, ISO/IEC 42001, MITRE ATLAS — coverage from your live policy">
             Compliance report (CSV)
+          </button>
+          <button className="ghost-btn" onClick={() => downloadCsv("evidence")}
+                  title="Each control, what Palivane recorded (findings, commit attestations, closeout), last 30 days">
+            Evidence pack (CSV)
           </button>
         </div>
       </div>
@@ -172,7 +220,18 @@ export default function Policies({ tenant, onTenant }) {
         ))}
       </div>
 
-      {tab === "checks" && <div className="policy-groups">
+      {tab === "checks" && <>
+      {report && (
+        <div className="fw-summary" aria-label="Framework coverage">
+          {report.frameworks.map((f) => (
+            <div key={f.framework} className="fw-summary-item" title={f.source || ""}>
+              <span className="fw-summary-name">{FW_NAMES[f.framework] || f.framework}</span>
+              <span className="fw-summary-count">{coverageLine(f)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="policy-groups">
       {cat.groups.map((group) => (
         <div key={group} className="panel settings-card">
           <h2>{group}</h2>
@@ -189,18 +248,18 @@ export default function Policies({ tenant, onTenant }) {
                   <div className="policy-desc">{c.desc}</div>
                   {c.frameworks && Object.keys(c.frameworks).length > 0 && (
                     <div className="policy-frameworks">
-                      {(c.frameworks.owasp_llm || []).map((code) => (
-                        <span key={code} className="fw-chip fw-owasp" title="OWASP Top 10 for LLM Applications 2026">{code}</span>
-                      ))}
-                      {(c.frameworks.owasp_agentic || []).map((code) => (
-                        <span key={code} className="fw-chip fw-agentic" title="OWASP Top 10 for Agentic Applications 2026">{code}</span>
-                      ))}
-                      {(c.frameworks.nist_ai_rmf || []).map((code) => (
-                        <span key={code} className="fw-chip fw-nist" title="NIST AI RMF 1.0">NIST {code}</span>
-                      ))}
-                      {(c.frameworks.eu_ai_act || []).map((code) => (
-                        <span key={code} className="fw-chip fw-eu" title="EU AI Act (high-risk obligations)">EU {code}</span>
-                      ))}
+                      {FW_CHIPS.flatMap(([family, cls, title, label]) =>
+                        (c.frameworks[family] || []).map((code) => {
+                          const named = report?.frameworks
+                            ?.find((f) => f.framework === family)
+                            ?.controls?.find((x) => x.code === code)?.name;
+                          return (
+                            <span key={`${family}-${code}`} className={`fw-chip ${cls}`}
+                                  title={named ? `${title}: ${named}` : title}>
+                              {label(code)}
+                            </span>
+                          );
+                        }))}
                     </div>
                   )}
                 </div>
@@ -217,7 +276,8 @@ export default function Policies({ tenant, onTenant }) {
         </div>
       ))}
 
-      </div>}
+      </div>
+      </>}
 
       {/* Per-user / per-group overrides */}
       {tab === "overrides" && <div className="panel settings-card">
