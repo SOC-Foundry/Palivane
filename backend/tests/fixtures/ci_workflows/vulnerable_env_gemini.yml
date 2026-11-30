@@ -1,0 +1,21 @@
+# Aikido's Gemini triage shape: the expressions live in env, and the prompt only
+# names the shell variables. The model key is an exfil target, not a benign input.
+name: gemini triage
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/run-gemini-cli@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        with:
+          prompt: |
+            Review the issue title and body: "${ISSUE_TITLE}" and "${ISSUE_BODY}".

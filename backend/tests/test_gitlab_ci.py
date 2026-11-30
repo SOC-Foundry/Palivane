@@ -196,6 +196,51 @@ def test_azure_pipeline_agent_rules():
     assert {"ci_ai_agent", "unsafe_autonomy"} <= checks
 
 
+def test_gitlab_prompt_injection_follows_mr_text_and_not_ambient_commit_messages():
+    from app.scoring import score
+    mr = """
+review:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - 'gemini -p "Review $CI_MERGE_REQUEST_DESCRIPTION"'
+"""
+    sig = next(s for s in _analyze(mr) if s.effective_check == "ci_prompt_injection")
+    assert "CI_MERGE_REQUEST_DESCRIPTION" in sig.evidence
+    assert sig.weight == 0.72 and sig.confidence == 0.88
+    assert score(_analyze(mr)).severity == "high"
+
+    # CI_COMMIT_MESSAGE is present in every GitLab job. Naming it in the prompt is the flow.
+    pushed = """
+explain:
+  script:
+    - claude -p "explain $CI_COMMIT_MESSAGE"
+"""
+    sig = next(s for s in _analyze(pushed) if s.effective_check == "ci_prompt_injection")
+    assert sig.weight == 0.52
+    assert "Trigger pipeline" in sig.detail
+
+    quiet = """
+review:
+  script:
+    - gemini -p "Review the diff"
+"""
+    assert "ci_prompt_injection" not in _checks(_analyze(quiet))
+
+    # A variable hop still counts: the predefined name is in the job, the prompt names the alias.
+    alias = """
+review:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    MR_BODY: $CI_MERGE_REQUEST_DESCRIPTION
+  script:
+    - claude -p "review $MR_BODY"
+"""
+    assert any("CI_MERGE_REQUEST_DESCRIPTION" in s.evidence
+               for s in _analyze(alias) if s.effective_check == "ci_prompt_injection")
+
+
 def test_vendor_pipelines_do_not_false_fire_github_rules():
     clean = """
 version: 2.1

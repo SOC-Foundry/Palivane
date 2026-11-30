@@ -116,7 +116,7 @@ const GROUPS = [
     rows: [
       {
         surface: "Commits, pull requests, CI pipelines",
-        how: "Pre-commit hook and GitHub Action for secrets, PII and dependency risk; pipeline scan for agents handed credentials and runner-posture risks (pwn-request triggers, unpinned actions).",
+        how: "Pre-commit hook and GitHub Action for secrets, PII and dependency risk; pipeline scan for agents handed credentials and runner-posture risks (pwn-request triggers, unpinned actions, untrusted issue or PR text in an agent prompt).",
         needs: "A hook or workflow step.",
         mode: "block",
       },

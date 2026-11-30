@@ -177,7 +177,9 @@ developer machine. Both fail **open** by default; add `--fail-closed` in a pipel
   as `.github/workflows/palivane-ci-scan.yml`. It runs `palivane-ci-scan` against the repo's own
   workflows (PR gate on workflow changes + weekly), flagging pwn-request triggers, unpinned
   third-party actions, `write-all` permissions, `secrets: inherit`, self-hosted runners on PR
-  triggers, and AI agents running in CI (plus non-model secrets handed to them). It can
+  triggers, AI agents running in CI (plus non-model secrets handed to them), and PromptPwnd
+  prompt injection — untrusted issue, pull request, or comment text flowing into an AI step,
+  including through env vars and step outputs. It can
   authenticate with the runner's **OIDC token** (`--github-oidc`, needs `id-token: write`) —
   no long-lived Palivane secret in the repo. `palivane-ci-scan --org acme` sweeps a whole org.
 - **S3 sweep, systemd timer** — the instanced unit

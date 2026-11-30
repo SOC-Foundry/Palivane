@@ -1,0 +1,19 @@
+# The comment body is handed to a logging step, not to the agent. A sibling step's
+# env does not enter the agent's prompt.
+name: echo then review
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: log
+        run: echo "comment was filed"
+        env:
+          COMMENT: ${{ github.event.comment.body }}
+      - uses: openai/codex-action@cccccccccccccccccccccccccccccccccccccccc
+        with:
+          prompt: Look at the repository structure and list the test files.

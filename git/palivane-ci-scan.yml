@@ -5,7 +5,8 @@
 # popped: pwn-request triggers (pull_request_target + PR-head checkout), unpinned
 # third-party actions, write-all token permissions, secrets:inherit to third parties,
 # self-hosted runners on PR triggers — and AI agents running in CI, including deploy/cloud
-# secrets handed into their steps. Findings land in Palivane (Findings + Discovery).
+# secrets handed into their steps and PromptPwnd prompt injection (untrusted issue, PR,
+# or comment text flowing into an AI prompt). Findings land in Palivane (Findings + Discovery).
 name: Palivane CI-runner scan
 
 on:

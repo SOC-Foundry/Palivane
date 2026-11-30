@@ -4,7 +4,8 @@
 Sends a repo's workflow files to the Palivane backend's `POST /api/scan/ci` (the ci_guard
 detector; no detection logic lives here), which flags pwn-request triggers, unpinned
 third-party actions, write-all permissions, secrets:inherit, self-hosted runners on PR
-triggers, and AI agents running in CI. Read-only; workflow text only, never secret
+triggers, AI agents running in CI, and PromptPwnd prompt injection (untrusted issue,
+PR, or comment text flowing into an AI prompt). Read-only; workflow text only, never secret
 values. Stdlib only.
 
 Two ways to run it:

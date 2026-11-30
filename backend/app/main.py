@@ -3652,8 +3652,10 @@ def scan_ci(
 ):
     """Scan a repo's GitHub Actions workflows for runner risk: pwn-request triggers,
     unpinned third-party actions, write-all permissions, secrets:inherit, self-hosted
-    runners on PR triggers, and AI agents running in CI (plus non-model secrets handed
-    to them). Structural — the sensor sends workflow files, never secret values.
+    runners on PR triggers, AI agents running in CI (plus non-model secrets handed
+    to them), and PromptPwnd prompt injection — untrusted issue, pull request, or
+    comment text flowing into an AI step. Structural — the sensor sends workflow files,
+    never secret values.
     Token-gated; a runner can also authenticate with its GitHub OIDC token.
 
     The `action` on each workflow (and the overall one) is the authority on whether a

@@ -20,7 +20,7 @@ the request comes from, so there is nothing to withhold.
 | **`palivane-s3-scan`** | **S3 bucket** objects + public-exposure | on-demand / systemd timer |
 | **`palivane-dbscan`** | **A database's text columns** (Postgres, SQLite): credentials stored in a table, and credential-named columns kept in clear. Samples rows under a read-only role; only column names, types and masked previews leave | on-demand / CI / scheduled job |
 | **`palivane-github-scan`** | **Whole repos / an entire GitHub org** (via the API) | on-demand / scheduled Action |
-| **`palivane-ci-scan`** | **GitHub Actions workflows / CI runners** (posture, not content): pwn-request triggers, unpinned actions, write-all permissions, self-hosted runners on PRs, AI agents in CI | on-demand / PR gate / scheduled Action |
+| **`palivane-ci-scan`** | **GitHub Actions workflows / CI runners** (posture, not content): pwn-request triggers, unpinned actions, write-all permissions, self-hosted runners on PRs, AI agents in CI, PromptPwnd prompt injection | on-demand / PR gate / scheduled Action |
 | `palivane_git_scan.py --all` | Every tracked file in a **local checkout** | on-demand / CI |
 
 > These are **content** sweeps (secrets/PII in current files & objects). Secrets buried in
@@ -221,6 +221,46 @@ above). Trigger it once from the **Actions tab → Run workflow** to verify, a g
 the tokens are right; a 401/403 in the log means the PAT lacks org read or needs approval.
 
 ---
+
+## CI prompt injection (PromptPwnd)
+
+`palivane-ci-scan` sends workflow YAML to `POST /api/scan/ci`. `ci_guard` flags the
+PromptPwnd pattern: untrusted issue, pull request, comment, review, discussion, or
+commit text that reaches an AI step (Claude Code, Codex, Gemini CLI, GitHub AI
+Inference, or the same tools run as CLIs). GitLab jobs that pass
+`CI_MERGE_REQUEST_DESCRIPTION` or `CI_COMMIT_MESSAGE` into an agent are included.
+
+A flow is any of:
+
+- a `${{ github.event.issue.body }}`-style expression in the step's `run` script or
+  action inputs (`prompt`, and the rest of `with`)
+- an env var holding that expression, when the prompt references the variable, the
+  variable is set on the AI step itself, or the name is the text it carries
+  (`ISSUE_BODY`, `PR_TITLE`, and the same shape)
+- a previous step's output written from that text and read back as
+  `steps.<id>.outputs.<name>`, including a second hop through another output
+- the AI step reading `GITHUB_EVENT_PATH` (the file is on every runner; merely
+  existing is not a flow)
+
+Severity follows who can fire the workflow and what the job can do. An outsider-facing
+trigger (`issues`, `issue_comment`, `pull_request_target`, review and discussion
+events, `workflow_run`) combined with a write scope or any secret the agent can read
+— including a model API key — is critical and fails a build at the default
+`ci_block_severity`. The same flow with an explicit read-only token and no secrets
+stays a warning. Permissions left unset are the middle case: the default
+`GITHUB_TOKEN` may still be writable. Claude Code and Codex only run for users with
+write access unless `allowed_non_write_users` or `allow-users` is `*`; that gate
+lowers the rating, and `*` removes it.
+
+The finding tells you to keep that text out of the prompt, pass an identifier
+instead, leave the job read-only, and keep secrets off the job.
+
+Fixtures for the vulnerable and safe shapes live in
+`backend/tests/fixtures/ci_workflows/`. From `backend/`:
+
+```bash
+python -m pytest tests/test_ci_guard.py tests/test_gitlab_ci.py tests/test_remediation.py -q -k prompt
+```
 
 ## Where findings land
 

@@ -1,0 +1,18 @@
+# An identifier is not the issue text. Mentioning the field name in prose, outside
+# an expression, is not an interpolation either.
+name: triage by number
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+  issues: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/run-gemini-cli@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          prompt: |
+            Read issue number ${{ github.event.issue.number }} with gh.
+            github.event.issue.body is untrusted; do not interpolate it.

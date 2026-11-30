@@ -1,0 +1,16 @@
+# Checking out the PR head is the pwn-request rule, not a prompt. The agent's
+# prompt does not receive the branch name or the PR body.
+name: review head
+on: pull_request_target
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: anthropics/claude-code-action@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0
+        with:
+          prompt: Review the checked-out code for bugs.

@@ -64,6 +64,8 @@ def remediation_for(signals: list[dict]) -> list[str]:
             steps.append("Pass reusable workflows only the specific secrets they need instead of secrets: inherit.")
         if "self-hosted" in ev:
             steps.append("Move PR-triggered jobs to hosted runners, or require approval for outside collaborators before self-hosted runs.")
+        if "prompt injection into ai step" in ev:
+            steps.append("Remove untrusted issue, pull request, and comment text from the AI prompt, including env vars and step outputs that carry it. Pass an identifier instead, grant the job read-only permissions, keep secrets off the job, and do not set allowed_non_write_users or allow-users to '*'.")
         if not steps:
             steps.append("Review the workflow's triggers, permissions, and action pins against your CI hardening baseline.")
 

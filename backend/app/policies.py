@@ -98,6 +98,11 @@ CATALOG: list[dict] = [
     {"key": "ci_secrets_to_ai", "label": "CI secrets handed to AI steps",
      "desc": "Non-model secrets (cloud/deploy/DB credentials) passed into a step that runs an AI agent.",
      "group": "CI runners"},
+    {"key": "ci_prompt_injection", "label": "CI prompt injection (PromptPwnd)",
+     "desc": "Untrusted issue, pull request, or comment text flowing into an AI step's prompt, "
+             "directly or through env vars and step outputs. Severity follows the trigger and "
+             "the token's permissions.",
+     "group": "CI runners"},
     # --- Access governance ---
     {"key": "data_oversharing", "label": "Data oversharing (need-to-know)",
      "desc": "Flags when an enterprise LLM returns restricted data (confidential, PII, keywords) "
@@ -185,6 +190,8 @@ FRAMEWORK_MAP: dict[str, dict[str, list[str]]] = {
     "ci_self_hosted_runner": {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
     "ci_ai_agent":       {_FW: ["LLM03"], _AG: ["ASI02"], _NI: ["MAP", "GOVERN"], _EU: ["Art.14"]},
     "ci_secrets_to_ai":  {_FW: ["LLM02", "LLM03"], _AG: ["ASI03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"]},
+    "ci_prompt_injection": {_FW: ["LLM01", "LLM04"], _AG: ["ASI01", "ASI03"],
+                            _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
     "data_oversharing":  {_FW: ["LLM02", "LLM03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.14"]},
     "agent_authz":       {_FW: ["LLM03"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},
 }

@@ -24,7 +24,7 @@ const DETECTORS = [
   { icon: <DuoKey />, title: "Credentials at rest", surface: "secrets", body: "Keys on laptops, in buckets, repositories and databases, found where they sit; only masked findings leave." },
   { icon: <DuoEye />, title: "Agent safety & oversharing", surface: "ide · oversharing", body: "Coding agents running with approvals off, dangerous commands in AI chats, and an LLM returning restricted data to the wrong person." },
   { icon: <DuoNodes />, title: "ML classifiers", surface: "ai_usage · llm_io · collab", body: "Two on-box models: one finds code the keyword rules read past, one finds paraphrased injection. CPU-only, sub-millisecond." },
-  { icon: <DuoTerminal />, title: "CI runners", surface: "ci", body: "Agents in pipelines handed credentials or approvals turned off, plus runner posture: pwn-request triggers, unpinned actions, write-all tokens." },
+  { icon: <DuoTerminal />, title: "CI runners", surface: "ci", body: "Agents in pipelines handed credentials or approvals turned off, plus runner posture: pwn-request triggers, unpinned actions, write-all tokens, and untrusted issue or PR text fed into an agent prompt." },
 ];
 
 const TIERS = [
