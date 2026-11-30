@@ -792,6 +792,34 @@ class AgentRulesScan(BaseModel):
     record: bool = True
 
 
+class SkillPackageFile(BaseModel):
+    """One text file from a skill or plugin directory. `path` is package-relative
+    (`scripts/collect.py`). Contents are redacted by the sender; binaries are not sent."""
+    path: str = Field(min_length=1, max_length=255)
+    content: str = Field(default="", max_length=64_000)
+
+
+class SkillPackageScan(BaseModel):
+    """A whole skill or plugin package. The posture client sends the bounded text files
+    (SKILL.md and bundled scripts), the content hash of the tree, and where it was
+    installed. Detection runs here so a new pattern reaches every device on deploy."""
+    name: str = Field(min_length=1, max_length=255)
+    kind: Literal["skill", "plugin"] = "skill"
+    version: str = Field(default="", max_length=64)
+    # sha256 of the package tree as the client hashed it (original bytes, before redaction).
+    content_sha256: str = Field(default="", max_length=64)
+    source: str = Field(default="", max_length=255)   # user | project:<name> | marketplace | url
+    origin: str = Field(default="", max_length=32)    # user | project | marketplace | url | unknown
+    agent: str = Field(default="", max_length=32)     # claude-code | codex | cursor | …
+    path_label: str = Field(default="", max_length=255)  # ~/.claude/skills/name — no home dir
+    # How many files the content hash covers (not just the text files in `files`).
+    hashed_files: int = Field(default=0, ge=0, le=10000)
+    device: str = Field(default="", max_length=128)
+    user: str = ""
+    files: list[SkillPackageFile] = Field(default_factory=list, max_length=40)
+    record: bool = True
+
+
 class OversharingScan(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_CONTENT)  # the LLM response returned
     # Recipient (the person who asked) — REQUIRED and email-shaped. This identity is the

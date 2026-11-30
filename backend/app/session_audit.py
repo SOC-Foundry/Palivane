@@ -49,6 +49,7 @@ _SURFACE_VENDOR = {
     "browser_ext": "Browser extensions",
     "secrets": "Endpoint",
     "agent_rules": "Agent rules file",
+    "skill_package": "Agent skill",
     "oversharing": "Enterprise LLM",
     "a2a": "Agent-to-agent",
     "collab": "Collaboration",

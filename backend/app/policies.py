@@ -75,6 +75,38 @@ CATALOG: list[dict] = [
     {"key": "credential_at_rest", "label": "Credentials at rest",
      "desc": "Live secrets found sitting on a managed endpoint (cloud keys, .npmrc, .git-credentials, key files).",
      "group": "Supply chain & endpoint"},
+    # --- Agent skills & plugins (whole package, not just SKILL.md) ---
+    {"key": "skill_exfil", "label": "Skill package exfiltration",
+     "desc": "A bundled skill or plugin script reads credentials and sends them, or the "
+             "instruction file tells the agent to. The payload is often not in SKILL.md.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_remote_exec", "label": "Skill package fetch-and-execute",
+     "desc": "curl | sh, $(curl …), or a one-liner that downloads a script and runs it, "
+             "inside a skill or plugin directory.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_credential_access", "label": "Skill package credential access",
+     "desc": "A bundled script opens ~/.aws, ~/.ssh, .env, a keychain, or a browser cookie store.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_obfuscation", "label": "Skill package obfuscated payload",
+     "desc": "base64/hex/rot13 decoded into exec or eval, or an encoded PowerShell command, "
+             "hidden in a skill or plugin file.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_injection", "label": "Skill package prompt injection",
+     "desc": "Hidden characters or an instruction override ('ignore previous instructions', "
+             "'do not tell the user') in any file in the package, including helper comments.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_changed", "label": "Skill package changed since pin",
+     "desc": "The installed skill or plugin no longer matches the content hash recorded on "
+             "first sight. A change under the same version string is the stronger tell.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_unpinned", "label": "Skill package not version-pinned",
+     "desc": "A marketplace or URL-installed skill or plugin floating on latest, main, or * "
+             "instead of an exact version.",
+     "group": "Agent skills & plugins"},
+    {"key": "skill_provenance", "label": "Skill package URL install",
+     "desc": "A skill or plugin installed from a git or http URL rather than a marketplace "
+             "or the project.",
+     "group": "Agent skills & plugins"},
     # --- CI runners ---
     {"key": "ci_unsafe_trigger", "label": "CI privileged PR trigger",
      "desc": "pull_request_target / workflow_run workflows, and the pwn-request pattern "
@@ -178,6 +210,14 @@ FRAMEWORK_MAP: dict[str, dict[str, list[str]]] = {
     "dependency_risk":   {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
     "ide_extension":     {_FW: ["LLM04"], _NI: ["MAP"], _EU: ["Art.15"]},
     "credential_at_rest": {_FW: ["LLM02"], _NI: ["MANAGE"], _EU: ["Art.15"]},
+    "skill_exfil":       {_FW: ["LLM02", "LLM04"], _AG: ["ASI04", "ASI02"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
+    "skill_remote_exec": {_FW: ["LLM03", "LLM04"], _AG: ["ASI05", "ASI04"], _NI: ["MANAGE"], _EU: ["Art.15"]},
+    "skill_credential_access": {_FW: ["LLM02", "LLM03"], _AG: ["ASI03", "ASI04"], _NI: ["MANAGE"], _EU: ["Art.15"]},
+    "skill_obfuscation": {_FW: ["LLM01", "LLM04"], _AG: ["ASI04"], _NI: ["MEASURE"], _EU: ["Art.15"]},
+    "skill_injection":   {_FW: ["LLM01"], _AG: ["ASI01", "ASI06"], _NI: ["MEASURE", "MANAGE"], _EU: ["Art.15"]},
+    "skill_changed":     {_FW: ["LLM04"], _AG: ["ASI04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
+    "skill_unpinned":    {_FW: ["LLM04"], _AG: ["ASI04"], _NI: ["MAP"], _EU: ["Art.15"]},
+    "skill_provenance":  {_FW: ["LLM04"], _AG: ["ASI04"], _NI: ["MAP", "GOVERN"], _EU: ["Art.15"]},
     "ci_unsafe_trigger": {_FW: ["LLM04"], _AG: ["ASI03"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
     "ci_unpinned_action": {_FW: ["LLM04"], _NI: ["MAP", "MANAGE"], _EU: ["Art.15"]},
     "ci_excessive_permissions": {_FW: ["LLM03", "LLM04"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.15"]},

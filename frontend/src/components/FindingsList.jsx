@@ -27,6 +27,7 @@ const SURFACE = {
   ide: { label: "ide", cls: "ai" },
   secrets: { label: "secrets", cls: "atk" },
   collab: { label: "collab", cls: "ai" },
+  skill_package: { label: "skills", cls: "atk" },
 };
 
 const CAT_LABEL = {
@@ -191,7 +192,7 @@ function GroupRow({ g, expanded, onToggle, selectedId, onSelect, onBulkStatus, p
 export default function FindingsList({ findings, selectedId, onSelect, filter, onFilter,
                                        status, onStatus, onConnect, onBulkStatus }) {
   const severities = ["actionable", "", "critical", "high", "suspicious", "low", "benign"];
-  const surfaces = ["", "llm_io", "ai_usage", "mcp", "agent_tools", "deps", "ide", "secrets", "collab"];
+  const surfaces = ["", "llm_io", "ai_usage", "mcp", "agent_tools", "deps", "ide", "secrets", "collab", "skill_package"];
   const [surface, setSurface] = useState("");
   const [grouped, setGrouped] = useState(true);
   const [expanded, setExpanded] = useState(() => new Set());

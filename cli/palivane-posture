@@ -15,10 +15,17 @@ finding shortly after it happens:
   state and is never posted), ./.mcp.json, VS Code, Cursor, and Copilot CLI user configs.
 - agent instruction/rules files → POST /api/scan/agent-rules, to catch hidden-instruction
   injection (the "rules-file backdoor"): CLAUDE.md / .cursorrules / .cursor/rules/*.mdc /
-  AGENTS.md / .github/copilot-instructions.md / GEMINI.md / skill SKILL.md files.
+  AGENTS.md / .github/copilot-instructions.md / GEMINI.md.
+- agent skills and plugins → POST /api/scan/skill-package: the whole directory, not only
+  SKILL.md. Bundled scripts and helpers are checked for exfiltration, curl|sh, credential
+  access, obfuscation, and prompt-injection text. Each package is pinned by a content
+  hash; a later change is a finding. The response carries the same action (allow/warn/
+  block) and enforce flag as the other device scans. Monitor records; enforce is the
+  org's device stance. The package is already on disk, so this does not delete it.
 - an AI-asset inventory → POST /api/scan/device-inventory: installed coding agents (Claude
   Code, Codex, Gemini CLI, Copilot CLI, Cursor) with versions and whether Palivane's hooks
-  are wired in, agent skills and Claude Code / Codex plugins — names and versions only.
+  are wired in, agent skills and Claude Code / Codex / Cursor plugins — name, version,
+  content hash, and where the package came from (user, project, marketplace, URL).
   With the extension and MCP reports (which carry a device id) it answers "which devices
   have X" in the console's Fleet view. Re-sent daily even when unchanged.
 
@@ -60,7 +67,7 @@ CACHE_PATH = "~/.palivane/posture-cache.json"
 
 # Reported in the User-Agent so the console's Fleet view can show which client build each
 # device runs (and flag the stale ones). Bump when the client contract changes.
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 # MCP config files posted raw (path label → filesystem path).
 _RAW_MCP_CONFIGS = (
@@ -94,11 +101,11 @@ _RULES_FILES = (
     (".github/copilot-instructions.md", "cwd", ".github/copilot-instructions.md", "copilot"),
     ("GEMINI.md", "cwd", "GEMINI.md", "gemini"),
 )
-# Directories whose files are each scanned (Cursor MDC rules, Claude Code skills/memory).
+# Directories whose files are each scanned (Cursor MDC rules). Skill and plugin directories
+# are a package scan (collect_skill_packages), not one SKILL.md posted as a rules file —
+# the payload lives in the scripts next to it.
 _RULES_GLOBS = (
     (".cursor/rules", "cwd", ".cursor/rules", ("*.mdc",), "cursor"),
-    (".claude/skills", "cwd", ".claude/skills", ("SKILL.md",), "claude-code"),
-    ("~/.claude/skills", "home", "~/.claude/skills", ("SKILL.md",), "claude-code"),
 )
 
 
@@ -666,9 +673,10 @@ def collect_device_health() -> dict:
 # --- AI-asset inventory -----------------------------------------------------------------
 # What is installed, so the console can answer "which devices have X" the day X turns out
 # to be compromised: coding agents (and whether Palivane's hooks are wired into them),
-# agent skills and plugins. METADATA ONLY — names and versions read from manifests and
-# frontmatter; no file contents, no paths beyond a label, no settings values. Every
-# reader is bounded and treats a missing or unreadable directory as "nothing there".
+# agent skills and plugins. METADATA ONLY — names, versions, a content hash, and where
+# the package came from. No file contents (those go to /api/scan/skill-package, redacted),
+# no settings values. Every reader is bounded and treats a missing or unreadable
+# directory as "nothing there".
 
 _INVENTORY_REFRESH_S = 86400   # re-sent at least daily even when unchanged: keeps the
                                # device's rows fresh server-side (they age out otherwise)
@@ -855,23 +863,198 @@ def _walk_files(root: str, filename: str, max_depth: int):
                 return
 
 
-def collect_skills(cwd: str = ".") -> list[dict]:
-    """Agent skills: SKILL.md under ~/.claude/skills, ~/.codex/skills and the project's
-    .claude/skills. Name (frontmatter, else the folder) and version only."""
-    project = os.path.basename(os.path.realpath(cwd))
-    roots = (("~/.claude/skills", "user", "claude-code"),
-             ("~/.codex/skills", "user", "codex"),
-             (os.path.join(cwd, ".claude", "skills"), f"project:{project}", "claude-code"))
+# Whole skill/plugin packages. The inventory stays metadata (name, version, hash, origin).
+# The package scan sends bounded text of the files the agent will actually load.
+_SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "venv",
+              ".tox", ".next", "site-packages"}
+_KEEP_DOT_DIRS = {".claude-plugin", ".codex-plugin", ".cursor-plugin"}
+_TEXT_EXT = {".md", ".mdc", ".markdown", ".txt", ".rst", ".py", ".sh", ".bash", ".zsh",
+             ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rb", ".pl", ".ps1", ".php",
+             ".lua", ".bat", ".cmd", ".yml", ".yaml"}
+_SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", ".ts", ".tsx",
+               ".jsx", ".rb", ".pl", ".ps1", ".php", ".lua", ".bat", ".cmd"}
+_PIN_CAP = 200          # files hashed per package
+_PIN_READ = 262_144     # bytes hashed in full; larger files contribute a prefix + size
+_SCAN_FILES = 30
+_SCAN_FILE_CHARS = 32_000
+_SCAN_TOTAL = 180_000
+_PACKAGE_CAP = 100
+# (path, inventory source, agent). Project copies are added per cwd.
+_SKILL_HOME = (
+    ("~/.claude/skills", "user", "claude-code"),
+    ("~/.codex/skills", "user", "codex"),
+    ("~/.cursor/skills", "user", "cursor"),
+    ("~/.gemini/skills", "user", "gemini"),
+    ("~/.copilot/skills", "user", "copilot"),
+    ("~/.agents/skills", "user", "agent"),
+)
+_SKILL_PROJECT = (
+    (".claude/skills", "claude-code"),
+    (".codex/skills", "codex"),
+    (".cursor/skills", "cursor"),
+    (".agents/skills", "agent"),
+    (".github/skills", "copilot"),
+)
+
+
+def _origin_for(source: str, kind: str) -> str:
+    s = source or ""
+    if s.startswith("project:"):
+        return "project"
+    if s == "user":
+        return "user"
+    if "://" in s or s.startswith("git@") or s.endswith(".git"):
+        return "url"
+    if kind == "plugin" and s:
+        return "marketplace"
+    if kind == "plugin":
+        return "unknown"
+    return "user"
+
+
+def _tilde(path: str) -> str:
+    """~/… when the directory is under the home dir, else the base name. The label is
+    what the console shows; it does not include the account name on a project path."""
+    try:
+        home = os.path.realpath(os.path.expanduser("~"))
+        rp = os.path.realpath(os.path.expanduser(path))
+    except OSError:
+        return os.path.basename(path)[:255]
+    if rp == home or rp.startswith(home + os.sep):
+        return ("~" + rp[len(home):]).replace(os.sep, "/")[:255]
+    return os.path.basename(rp)[:255]
+
+
+def _package_files(root: str):
+    """(relative posix path, absolute path) under `root`, symlinks and junk dirs skipped."""
+    root = os.path.expanduser(root)
+    if not os.path.isdir(root) or os.path.islink(root):
+        return
+    root = os.path.realpath(root)
+    base = root.rstrip(os.sep).count(os.sep)
+    n = 0
+    for dirpath, dirs, files in os.walk(root, followlinks=False):
+        if dirpath.rstrip(os.sep).count(os.sep) - base >= 6:
+            dirs[:] = []
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS
+                         and (not d.startswith(".") or d in _KEEP_DOT_DIRS))
+        for fn in sorted(files):
+            full = os.path.join(dirpath, fn)
+            if os.path.islink(full) or not os.path.isfile(full):
+                continue
+            yield os.path.relpath(full, root).replace(os.sep, "/"), full
+            n += 1
+            if n >= _PIN_CAP:
+                return
+
+
+def _package_pin(root: str) -> tuple[str, int]:
+    """sha256 over sorted `relpath\\tsha256(bytes)` lines, and how many files that covers.
+    ("", 0) when the directory cannot be read. Any file change moves the pin."""
+    rows = []
+    for rel, full in _package_files(root):
+        try:
+            size = os.path.getsize(full)
+            h = hashlib.sha256()
+            with open(full, "rb") as f:
+                if size <= _PIN_READ:
+                    h.update(f.read())
+                else:
+                    h.update(f.read(65_536))
+                    h.update(str(size).encode())
+        except OSError:
+            continue
+        rows.append(f"{rel}\t{h.hexdigest()}")
+    if not rows:
+        return "", 0
+    return hashlib.sha256("\n".join(rows).encode()).hexdigest(), len(rows)
+
+
+def _scan_files(root: str) -> list[dict]:
+    """Bounded text files for the package scan. SKILL.md and scripts first, so a huge
+    README cannot crowd out the helper that actually runs."""
+    picked = []
+    for rel, full in _package_files(root):
+        name = os.path.basename(rel)
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in _TEXT_EXT and name not in ("SKILL.md", "Dockerfile", "Makefile") and ext:
+            continue
+        try:
+            with open(full, "rb") as f:
+                raw = f.read(_SCAN_FILE_CHARS * 4 + 1)
+        except OSError:
+            continue
+        if b"\x00" in raw[:1024]:
+            continue
+        text = raw.decode("utf-8", "replace")[:_SCAN_FILE_CHARS]
+        if text.strip():
+            picked.append((rel, text))
+
+    def _rank(rel: str) -> tuple:
+        name = os.path.basename(rel)
+        ext = os.path.splitext(name)[1].lower()
+        if name == "SKILL.md":
+            return (0, rel)
+        if ext in _SCRIPT_EXT or name in ("Dockerfile", "Makefile"):
+            return (1, rel)
+        return (2, rel)
+
+    picked.sort(key=lambda rt: _rank(rt[0]))
+    out, total = [], 0
+    for rel, text in picked:
+        if len(out) >= _SCAN_FILES or total >= _SCAN_TOTAL:
+            break
+        chunk = text[:_SCAN_TOTAL - total]
+        out.append({"path": rel, "content": chunk})
+        total += len(chunk)
+    return out
+
+
+def _with_pin(item: dict, root: str) -> dict:
+    """Inventory item plus origin and, when the directory can be read, the content pin.
+    Still no file contents."""
+    extra = dict(item.get("extra") or {})
+    extra["origin"] = _origin_for(item.get("source") or "", item.get("kind") or "skill")
+    if root and os.path.isdir(os.path.expanduser(root)) and not os.path.islink(os.path.expanduser(root)):
+        sha, n = _package_pin(root)
+        if sha:
+            extra["content_sha256"] = sha
+            extra["files"] = n
+        label = _tilde(root)
+        if label:
+            extra["path"] = label
+    return {**item, "extra": extra}
+
+
+def _skill_records(cwd: str) -> list[dict]:
+    project = os.path.basename(os.path.realpath(cwd)) or "project"
+    project_source = f"project:{project}"[:255]
+    roots = [(os.path.expanduser(p), source, agent) for p, source, agent in _SKILL_HOME]
+    for rel, agent in _SKILL_PROJECT:
+        roots.append((os.path.join(cwd, rel), project_source, agent))
     out, seen = [], set()
     for root, source, agent in roots:
         for path in _walk_files(root, "SKILL.md", 4):
             fm = _frontmatter(path)
-            name = fm.get("name") or os.path.basename(os.path.dirname(path))
+            folder = os.path.dirname(path)
+            name = fm.get("name") or os.path.basename(folder)
             if not name or name in seen:
                 continue
             seen.add(name)
-            out.append({"kind": "skill", "name": name[:255], "version": fm.get("version", "")[:64],
-                        "source": source, "extra": {"agent": agent}})
+            out.append({"kind": "skill", "name": name[:255],
+                        "version": (fm.get("version") or "")[:64],
+                        "source": source, "root": folder, "extra": {"agent": agent}})
+    return out
+
+
+def collect_skills(cwd: str = ".") -> list[dict]:
+    """Agent skills: SKILL.md under the user and project skill dirs (Claude, Codex,
+    Cursor, Gemini, Copilot, agentskills). Name, version, and a content hash of the
+    directory — not the file body."""
+    out = []
+    for rec in _skill_records(cwd):
+        root = rec.pop("root", "")
+        out.append(_with_pin(rec, root))
     return out
 
 
@@ -882,10 +1065,9 @@ def _manifest_name_version(path: str) -> tuple[str, str]:
     return str(data.get("name") or "")[:255], str(data.get("version") or "")[:64]
 
 
-def collect_plugins() -> list[dict]:
-    """Claude Code plugins (installed_plugins.json, falling back to the cached
-    .claude-plugin/plugin.json manifests) and Codex plugins (.codex-plugin/plugin.json).
-    Name, version, marketplace and whether it's enabled — nothing else from the manifest."""
+def _plugin_records() -> list[dict]:
+    """Claude Code, Codex, and Cursor plugins, each with the directory to hash when it
+    can be read. `root` is "" when the install path is missing."""
     out, seen = [], set()
     settings = _read_json("~/.claude/settings.json")
     enabled_map = settings.get("enabledPlugins") if isinstance(settings, dict) else None
@@ -897,17 +1079,20 @@ def collect_plugins() -> list[dict]:
             entry = entries[0] if isinstance(entries, list) and entries else entries
             entry = entry if isinstance(entry, dict) else {}
             version = str(entry.get("version") or "")
-            if not version and entry.get("installPath"):
+            root = str(entry.get("installPath") or "")
+            if root and not os.path.isdir(os.path.expanduser(root)):
+                root = ""
+            if not version and root:
                 _, version = _manifest_name_version(os.path.join(
-                    str(entry["installPath"]), ".claude-plugin", "plugin.json"))
+                    os.path.expanduser(root), ".claude-plugin", "plugin.json"))
             market = key.split("@", 1)[1] if "@" in key else ""
             seen.add(key)
+            enabled = enabled_map.get(key)
             out.append({"kind": "plugin", "name": str(key)[:255], "version": version[:64],
-                        "source": market[:255],
+                        "source": market[:255], "root": root,
                         "extra": {"agent": "claude-code",
                                   "scope": str(entry.get("scope") or "")[:32],
-                                  "enabled": enabled_map.get(key) if isinstance(
-                                      enabled_map.get(key), bool) else None}})
+                                  "enabled": enabled if isinstance(enabled, bool) else None}})
     else:
         for path in _walk_files("~/.claude/plugins/cache", "plugin.json", 6):
             if os.path.basename(os.path.dirname(path)) != ".claude-plugin":
@@ -916,15 +1101,68 @@ def collect_plugins() -> list[dict]:
             if name and name not in seen:
                 seen.add(name)
                 out.append({"kind": "plugin", "name": name, "version": version,
-                            "source": "", "extra": {"agent": "claude-code"}})
-    for path in _walk_files("~/.codex/plugins", "plugin.json", 6):
-        if os.path.basename(os.path.dirname(path)) != ".codex-plugin":
+                            "source": "", "root": os.path.dirname(os.path.dirname(path)),
+                            "extra": {"agent": "claude-code"}})
+    for home, marker, agent in (("~/.codex/plugins", ".codex-plugin", "codex"),
+                                ("~/.cursor/plugins", ".cursor-plugin", "cursor")):
+        for path in _walk_files(home, "plugin.json", 6):
+            if os.path.basename(os.path.dirname(path)) != marker:
+                continue
+            name, version = _manifest_name_version(path)
+            if name and name not in seen:
+                seen.add(name)
+                out.append({"kind": "plugin", "name": name, "version": version,
+                            "source": "", "root": os.path.dirname(os.path.dirname(path)),
+                            "extra": {"agent": agent}})
+    return out
+
+
+def collect_plugins() -> list[dict]:
+    """Claude Code plugins (installed_plugins.json, falling back to the cached
+    .claude-plugin/plugin.json manifests), Codex plugins (.codex-plugin/plugin.json),
+    and Cursor plugins (.cursor-plugin/plugin.json). Name, version, marketplace,
+    enabled, and a content hash of the install directory when it can be read."""
+    out = []
+    for rec in _plugin_records():
+        root = rec.pop("root", "")
+        out.append(_with_pin(rec, root))
+    return out
+
+
+def collect_skill_packages(cwd: str = ".") -> list[dict]:
+    """Scan bodies for /api/scan/skill-package: bounded text of each package, the content
+    hash, and provenance. File contents are still the raw bytes — the caller redacts
+    before posting. Packages with nothing readable are left to the inventory."""
+    out = []
+    seen = set()
+    try:
+        records = _skill_records(cwd) + _plugin_records()
+    except Exception:
+        return []
+    for rec in records:
+        key = (rec.get("kind"), rec.get("name"))
+        if key in seen:
             continue
-        name, version = _manifest_name_version(path)
-        if name and name not in seen:
-            seen.add(name)
-            out.append({"kind": "plugin", "name": name, "version": version,
-                        "source": "", "extra": {"agent": "codex"}})
+        seen.add(key)
+        root = rec.get("root") or ""
+        try:
+            files = _scan_files(root) if root else []
+            sha, nfiles = _package_pin(root) if root else ("", 0)
+        except Exception:
+            continue
+        if not files and not sha:
+            continue
+        out.append({
+            "name": rec["name"], "kind": rec["kind"],
+            "version": rec.get("version") or "", "content_sha256": sha,
+            "source": rec.get("source") or "",
+            "origin": _origin_for(rec.get("source") or "", rec["kind"]),
+            "agent": (rec.get("extra") or {}).get("agent") or "",
+            "path_label": _tilde(root) if root else "",
+            "hashed_files": nfiles, "files": files,
+        })
+        if len(out) >= _PACKAGE_CAP:
+            break
     return out
 
 
@@ -1223,6 +1461,25 @@ def run(cfg: dict, cache_path: str = CACHE_PATH, cwd: str = ".",
     health = json.dumps(collect_device_health(), sort_keys=True)
     items.append(("device-posture", "/api/scan/device-posture",
                   {"content": health, "user": user, "record": True}, health))
+    # Whole skill/plugin directories. Posted before the inventory so the server pins the
+    # hash from the scan first; the inventory then sees the same hash and does not open
+    # a second "changed" finding. The canonical is the pin, not the redacted text, so a
+    # secret rotating inside a script still reads as drift.
+    try:
+        packages = collect_skill_packages(cwd)
+    except Exception:
+        packages = []
+    for pkg in packages:
+        files = [{"path": f["path"], "content": detect.redact(f["content"])} for f in pkg["files"]]
+        body = {k: pkg[k] for k in ("name", "kind", "version", "content_sha256", "source",
+                                    "origin", "agent", "path_label", "hashed_files")}
+        body.update({"device": device, "user": user, "files": files, "record": True})
+        canonical = json.dumps({
+            "sha": pkg["content_sha256"], "version": pkg["version"],
+            "source": pkg["source"], "origin": pkg["origin"], "device": device,
+        }, sort_keys=True)
+        items.append((f"skill:{pkg['kind']}:{pkg['name']}", "/api/scan/skill-package",
+                      body, canonical))
     if not _inventory_disabled():
         inventory = {"device": device, "user": user, **collect_inventory(cwd)}
         items.append(("inventory", "/api/scan/device-inventory", inventory,

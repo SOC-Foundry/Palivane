@@ -1,5 +1,6 @@
 from .base import AnalysisInput, Category, Detector, Signal, Surface
 from .agent_rules import AgentRulesDetector
+from .skill_packages import SkillPackageDetector
 from .agent_safety import AgentSafetyDetector
 from .ci_guard import CIGuardDetector
 from .dep_guard import DepGuardDetector
@@ -25,6 +26,7 @@ __all__ = [
     "ShadowAIDetector",
     "AgentSafetyDetector",
     "AgentRulesDetector",
+    "SkillPackageDetector",
     "CIGuardDetector",
     "MCPGuardDetector",
     "MLClassifierDetector",

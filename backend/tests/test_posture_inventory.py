@@ -56,7 +56,9 @@ def test_skills_name_and_version_only(pp, tmp_path):
     assert set(skills) == {"deploy-helper", "bare", "cx", "local-skill"}
     assert skills["deploy-helper"]["version"] == "1.2.0"
     assert skills["deploy-helper"]["source"] == "user"
-    assert skills["cx"]["extra"] == {"agent": "codex"}
+    assert skills["cx"]["extra"]["agent"] == "codex"
+    assert skills["cx"]["extra"]["origin"] == "user"
+    assert len(skills["cx"]["extra"]["content_sha256"]) == 64
     assert skills["local-skill"]["source"] == "project:myrepo"
     assert "BODY" not in json.dumps(skills) and "long text" not in json.dumps(skills)
 
@@ -77,8 +79,10 @@ def test_plugins_from_registry_and_codex_manifests(pp):
     assert got["lsp@official"]["extra"]["enabled"] is False
     assert got["nover@market"]["version"] == "3.1"            # from the manifest
     assert got["nover@market"]["extra"]["enabled"] is None
-    assert got["cxp"] == {"kind": "plugin", "name": "cxp", "version": "0.2.0", "source": "",
-                          "extra": {"agent": "codex"}}
+    assert got["cxp"]["version"] == "0.2.0" and got["cxp"]["source"] == ""
+    assert got["cxp"]["extra"]["agent"] == "codex"
+    assert got["cxp"]["extra"]["origin"] == "unknown"
+    assert len(got["cxp"]["extra"]["content_sha256"]) == 64
 
 
 def test_plugins_fall_back_to_cached_manifests(pp):

@@ -14,7 +14,9 @@ evaluate and tune detection against their real traffic (no code changes needed).
 ```
 
 - `surface` — any detection surface: `llm_io` | `ai_usage` | `agent_rules` (rules-file
-  backdoors — CLAUDE.md/.cursorrules/skills) | `mcp` | `ide` | … (`--surface` accepts all)
+  backdoors — CLAUDE.md/.cursorrules) | `skill_package` (a whole skill or plugin
+  directory: bundled scripts, hash pin, provenance) | `mcp` | `ide` | … (`--surface`
+  accepts all)
 - `label` — `malicious` (a finding that *should* be flagged) or `benign`
 - `destination` — `ai_usage` only; maps to the egress target
 - `expect_categories` — optional; the signal categories you'd expect to fire

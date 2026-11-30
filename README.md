@@ -109,7 +109,9 @@ at an LLM gateway, a browser extension, and a network egress proxy, and either r
   matched people.
 - **Coding-agent safety** — flags unsafe **autonomy** (Cursor autoRun/auto-apply/YOLO,
   `--dangerously-skip-permissions`) and **dangerous commands in AI chats**; `palivane-posture`
-  scans Cursor/Claude Code settings and attributes findings **per user**.
+  scans Cursor/Claude Code settings and attributes findings **per user**. It also scans
+  **whole skill and plugin packages** (not only `SKILL.md`) for bundled payloads, pins
+  each one by content hash, and records which devices have it.
 - **Need-to-know (anti-oversharing)** — `/api/scan/oversharing` flags when an enterprise LLM
   (M365 Copilot, Glean, internal RAG) returns restricted data to someone outside the allowed
   group, per your need-to-know rules.
@@ -695,7 +697,7 @@ Different usage routes need different capture points — all feed the one engine
 | **Codex CLI prompts + tool calls** (incl. ChatGPT-subscription auth, which ignores `OPENAI_BASE_URL`) | `palivane-codex-hook` (UserPromptSubmit + PreToolUse, codex 0.116+) → `ai_usage` + `mcp` ([`cli/`](cli/README.md)) | ✅ |
 | **Gemini CLI prompts + tool calls** (every auth mode, incl. the Google login that ignores base-URL overrides) | `palivane-gemini-hook` (BeforeAgent + BeforeTool, gemini-cli 0.26+) → `ai_usage` + `mcp` ([`cli/`](cli/README.md)) | ✅ |
 | **Local stdio MCP servers** (inline inspect + block) | `palivane-mcp` wrapper → `mcp` ([`cli/`](cli/README.md)) | ✅ |
-| **Device posture** (installed IDE extensions, MCP configs — drift) | `palivane-posture` → `/api/scan/*` ([`cli/`](cli/README.md)) | ✅ |
+| **Device posture** (installed IDE extensions, MCP configs, skill & plugin packages — drift) | `palivane-posture` → `/api/scan/*` ([`cli/`](cli/README.md)) | ✅ |
 | **Claude Code via OTEL** (prompts, tool calls) — for orgs running [claude-otel](https://github.com/SOC-Foundry/claude-otel) | `palivane-otel` file-tail **or** collector OTLP → `POST /v1/logs` → `ai_usage` + `mcp` ([`cli/`](cli/README.md)) | ✅ monitor-only (post-hoc) |
 | **Cursor** (AI IDE) | Egress proxy (codebase/telemetry) | ⚠️ chat endpoint pins certs — see [`proxy/README.md`](proxy/README.md) |
 | **Source code committed to a Git repo** | Pre-commit hook + GitHub Action → `/api/scan/code` | ✅ |

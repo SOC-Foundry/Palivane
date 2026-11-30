@@ -104,6 +104,13 @@ const GROUPS = [
         mode: "block",
       },
       {
+        surface: "Agent skills and plugins",
+        how: "palivane-posture reads the whole skill or plugin directory — SKILL.md and the bundled scripts and helpers — for exfiltration, curl|sh, credential access, obfuscated payloads, and prompt-injection text. Each package is pinned by a content hash, so a copy that changes after install is a finding, and Fleet shows which devices have that skill.",
+        note: "Monitor records the finding. Enforce (Settings → Device enforcement, including a per-person or per-tool override) returns a block verdict at high severity. The skill is already on disk when the scan runs, so the control is the finding, the alert, and the inventory — the package is not deleted.",
+        needs: "palivane-posture, installed with the coding-tool hooks.",
+        mode: "observe",
+      },
+      {
         surface: "Agent tool use over MCP",
         how: "Remote MCP through the egress proxy, local stdio servers through the palivane-mcp wrapper, tool definitions read off gateway traffic.",
         needs: "The proxy or the wrapper.",
