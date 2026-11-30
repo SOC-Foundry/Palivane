@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""palivane-ai-bom — download the org's CycloneDX 1.7 AI-BOM.
+
+    palivane-ai-bom                     # print the document
+    palivane-ai-bom -o ai-bom.cdx.json  # write it to a file
+
+Auth is a console-read API key (Connections → API keys → scope "console_read"; the key's
+user must be an admin or an auditor), from PALIVANE_READ_TOKEN, else PALIVANE_TOKEN, else
+the `env` block of ~/.claude/settings.json. A device ingest key is refused: it is a capture
+credential, not a read credential.
+
+The file is the inventory Palivane has already collected (devices, agents, AI apps, MCP
+servers and tools, models, passports, OAuth grants, Snowflake Cortex and Databricks). It
+is audited as the key's user. Stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+__version__ = "1.0.0"
+_UA = f"palivane-ai-bom/{__version__}"
+
+
+def _settings_env(path: str = "~/.claude/settings.json") -> dict:
+    try:
+        with open(os.path.expanduser(path)) as f:
+            env = json.load(f).get("env")
+        return env if isinstance(env, dict) else {}
+    except Exception:
+        return {}
+
+
+def read_config() -> tuple[str, str]:
+    senv = _settings_env()
+    url = os.getenv("PALIVANE_URL") or senv.get("PALIVANE_URL", "") or "https://app.palivane.io"
+    token = (os.getenv("PALIVANE_READ_TOKEN") or os.getenv("PALIVANE_TOKEN")
+             or senv.get("PALIVANE_READ_TOKEN", "") or senv.get("PALIVANE_TOKEN", ""))
+    return url.rstrip("/"), token
+
+
+def fetch(url: str, token: str, timeout: float = 60.0) -> tuple[int, str, str]:
+    req = urllib.request.Request(
+        url + "/api/export/ai-bom",
+        headers={"Authorization": f"Bearer {token}",
+                 "Accept": "application/vnd.cyclonedx+json",
+                 "User-Agent": _UA})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            name = ""
+            disp = r.headers.get("Content-Disposition") or ""
+            if 'filename="' in disp:
+                name = disp.split('filename="', 1)[1].split('"', 1)[0]
+            return r.status, r.read().decode("utf-8"), name or "palivane-ai-bom.cdx.json"
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace"), ""
+
+
+def explain(status: int, body: str) -> str:
+    try:
+        detail = json.loads(body).get("detail") or body
+    except (ValueError, AttributeError):
+        detail = body
+    if status == 401:
+        return (f"{detail}. This needs a console-read key (console → Connections → API keys, "
+                "scope console_read). A device ingest key cannot read the inventory. Put the "
+                "key in PALIVANE_READ_TOKEN.")
+    if status == 403:
+        return f"{detail}. The key's user must be an admin or an auditor."
+    return f"HTTP {status}: {detail}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="palivane-ai-bom", description=__doc__.split("\n\n")[0])
+    p.add_argument("--version", action="version", version=__version__)
+    p.add_argument("-o", "--output", default="", help="write the BOM to this file instead of stdout")
+    args = p.parse_args(argv)
+    url, token = read_config()
+    if not token:
+        print("palivane-ai-bom: no key. Set PALIVANE_READ_TOKEN to a console-read API key "
+              "(console → Connections → API keys).", file=sys.stderr)
+        return 2
+    status, body, name = fetch(url, token)
+    if status != 200:
+        print(f"palivane-ai-bom: {explain(status, body)}", file=sys.stderr)
+        return 1
+    if args.output:
+        path = os.path.expanduser(args.output)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body if body.endswith("\n") else body + "\n")
+        print(f"wrote {path}", file=sys.stderr)
+    else:
+        sys.stdout.write(body if body.endswith("\n") else body + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

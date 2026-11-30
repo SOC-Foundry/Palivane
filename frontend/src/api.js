@@ -257,6 +257,14 @@ export const api = {
   ticketWebhooks: () => req("/tickets/webhooks"),
   rotateTicketWebhooks: () => req("/tickets/webhooks/rotate", { method: "POST" }),
   // The evidence pack: a zip of the assessment, registers, audit trails and precision readout.
+  // CycloneDX 1.7 AI-BOM of the current inventory (devices, agents, MCP, models, …).
+  exportAiBom: async () => {
+    const res = await rawFetch("/export/ai-bom");
+    if (!res.ok) throw new Error(`${res.status}`);
+    const name = (res.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1]
+                 || "palivane-ai-bom.cdx.json";
+    return { blob: await res.blob(), name };
+  },
   exportEvidence: async (days = 30) => {
     const res = await rawFetch(`/export/evidence?days=${days}`);
     if (!res.ok) throw new Error(`${res.status}`);

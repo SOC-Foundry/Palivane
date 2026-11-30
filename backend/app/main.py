@@ -740,6 +740,28 @@ class _ExportPrincipal:
         self.tenant_id, self.actor = tenant_id, actor
 
 
+def require_ai_bom_auth(
+    request: Request,
+    authorization: str = Header(default=""),
+    x_palivane_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+) -> _ExportPrincipal:
+    """Who may pull the AI-BOM: an admin or auditor session, or a console-read ``ak_`` key
+    whose user is still an admin or auditor. Same refusal of ingest keys as the findings
+    export — a capture credential is not a read credential."""
+    from .security import looks_like_api_key
+    scheme, _, bearer = authorization.partition(" ")
+    token = (x_palivane_token or "").strip() or (bearer.strip() if scheme.lower() == "bearer" else "")
+    if looks_like_api_key(token):
+        from .auth import authenticate_console_key, user_for_console_key
+        key = authenticate_console_key(token, db)
+        user = user_for_console_key(key, db)
+        require_admin_view(user)
+        return _ExportPrincipal(user.tenant_id, user.email)
+    user = require_admin_view(get_current_user(request, authorization=authorization, db=db))
+    return _ExportPrincipal(user.tenant_id, user.email)
+
+
 def require_export_auth(
     request: Request,
     authorization: str = Header(default=""),
@@ -5864,7 +5886,11 @@ def export_evidence(days: int = Query(30, ge=1, le=365),
         "admin_audit.csv      Every admin action in the window (settings, keys, reviews, tickets).\n"
         "agent_activity.jsonl The normalized cross-vendor activity trail (one event per line).\n"
         "precision.csv        How often each check was right, from your team's own reviews.\n"
-        "precision.json       The same readout with what was and was not counted.\n\n"
+        "precision.json       The same readout with what was and was not counted.\n"
+        "ai-bom.cdx.json      CycloneDX 1.7 AI-BOM of the current inventory (not only this\n"
+        "                     window): devices, agents and AI apps, MCP servers and tools,\n"
+        "                     models, capability passports, OAuth grants, Snowflake Cortex\n"
+        "                     and Databricks. No tokens, prompts, or connector secrets.\n\n"
         "Findings store masked evidence; nothing in this pack carries a matched value.\n"
     )
     buf = io.BytesIO()
@@ -5877,11 +5903,40 @@ def export_evidence(days: int = Query(30, ge=1, le=365),
         z.writestr("agent_activity.jsonl", sessions)
         z.writestr("precision.csv", precision.to_csv(readout))
         z.writestr("precision.json", json.dumps(readout, indent=2, default=str))
+        from .ai_bom import build_ai_bom, dumps as bom_dumps
+        bom = build_ai_bom(
+            db, current.tenant_id, org=org,
+            sanctioned=_tenant_or_global(current.tenant_id, db, "sanctioned_ai_tools",
+                                         settings.sanctioned_ai_tools),
+            now=now)
+        z.writestr("ai-bom.cdx.json", bom_dumps(bom))
     audit_log.record(db, current.tenant_id, current.email, "evidence.export",
                      detail={"days": days, "exposures": len(exp_rows), "containments": len(con_rows),
                              "audit_rows": len(aud_rows)})
     name = f"palivane-evidence-{org}-{now.date().isoformat()}-{days}d.zip"
     return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/export/ai-bom")
+def export_ai_bom(current: _ExportPrincipal = Depends(require_ai_bom_auth),
+                  db: Session = Depends(get_db)):
+    """CycloneDX 1.7 AI-BOM of this org's inventory. Admin or auditor session, or a
+    console-read API key (the palivane-ai-bom CLI). Audited as a pull."""
+    from . import audit_log
+    from .ai_bom import MEDIA_TYPE, build_ai_bom, dumps, inventory_counts
+
+    tenant = db.get(Tenant, current.tenant_id)
+    org = (tenant.slug if tenant else "") or "org"
+    bom = build_ai_bom(
+        db, current.tenant_id, org=org,
+        sanctioned=_tenant_or_global(current.tenant_id, db, "sanctioned_ai_tools",
+                                     settings.sanctioned_ai_tools))
+    counts = inventory_counts(bom)
+    audit_log.record(db, current.tenant_id, current.actor, "ai_bom.export",
+                     detail={"components": sum(counts.values()), **counts})
+    name = f"palivane-ai-bom-{org}.cdx.json"
+    return Response(dumps(bom), media_type=MEDIA_TYPE,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 

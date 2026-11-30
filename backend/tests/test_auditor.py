@@ -84,7 +84,8 @@ def _uses_console_user(dependant, seen=None) -> bool:
     seen.add(id(dependant))
     name = getattr(getattr(dependant, "call", None), "__name__", "")
     if name in {"get_current_user", "require_admin", "require_admin_view",
-                "require_analyst", "require_session_admin", "require_export_auth"}:
+                "require_analyst", "require_session_admin", "require_export_auth",
+                "require_ai_bom_auth"}:
         return True
     for sub in getattr(dependant, "dependencies", None) or []:
         if _uses_console_user(sub, seen):

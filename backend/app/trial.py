@@ -75,7 +75,8 @@ def _assessment_lines(numbers: dict | None, console: str) -> str:
     the mail never says something the Report page would contradict."""
     if not numbers:
         return (f"Your 7-day AI exposure assessment is ready in the console ({console}): "
-                "open Report and print it or save it as a PDF.\n\n")
+                "open Report and print it or save it as a PDF. The same page downloads a "
+                "CycloneDX AI-BOM of the agent inventory.\n\n")
     sev = numbers.get("by_severity") or {}
     tools = list((numbers.get("by_tool") or {}).keys())
     shadow = numbers.get("shadow") or {}
@@ -104,6 +105,9 @@ def _assessment_lines(numbers: dict | None, console: str) -> str:
                  "unsanctioned tools, confirmed secrets and personal data, the people most "
                  "often flagged, how often the checks were right, and a date to consider "
                  "enforce mode — or a statement that the evidence is not there yet.")
+    lines.append("The closeout attaches a CycloneDX 1.7 AI-BOM of the current inventory "
+                 "(agents, AI apps, MCP servers and tools, models, passports, OAuth grants, "
+                 "and warehouse AI). Download it from Report, or take it from the evidence pack.")
     return "\n".join(lines) + "\n\n"
 
 

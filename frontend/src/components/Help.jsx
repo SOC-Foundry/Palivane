@@ -138,6 +138,17 @@ export default function Help({ isAdmin = false, onNavigate }) {
         </p>
       </Card>
 
+      <Card title="AI bill of materials"
+            sub="A CycloneDX 1.7 file of the inventory the console already holds.">
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Report → <strong>Download AI-BOM</strong> writes <code>palivane-ai-bom-&lt;org&gt;.cdx.json</code>:
+          devices, registered and discovered agents, AI apps, MCP servers and tools, models seen on the
+          gateway, capability passports, OAuth grants to AI apps, and Snowflake Cortex and Databricks usage.
+          The 7-day closeout lists the counts, and the evidence pack attaches the same file. Tokens, prompts,
+          and connector secrets are not in it. From a terminal, <code>palivane-ai-bom</code> uses a console-read key.
+        </p>
+      </Card>
+
       <Card title="Monitor vs. enforce"
             sub="Each capture point runs in one of two modes.">
         <ul className="help-list">
