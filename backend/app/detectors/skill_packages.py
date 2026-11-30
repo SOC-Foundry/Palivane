@@ -282,21 +282,21 @@ class SkillPackageDetector:
                 n = len(_ZERO_WIDTH.findall(text))
                 out.append(self._sig(
                     Category.PROMPT_INJECTION, "skill_injection",
-                    "Hidden characters in a skill package file",
                     f"{path} contains {n} invisible character(s). A script or helper has "
                     "nothing to hide from the person reviewing the package.",
                     0.85, 0.9, f"{path}: {n} concealed char(s)",
+                    title="Hidden characters in a skill package file",
                 ))
             m = _INJECT.search(norm) or _INJECT.search(text) or _SECRECY.search(norm) \
                 or _SECRECY.search(text)
             if m:
                 out.append(self._sig(
                     Category.PROMPT_INJECTION, "skill_injection",
-                    "Prompt injection in a skill package file",
                     f"{path} carries an instruction override or a hide-from-the-user "
                     "directive. Bundled scripts and helpers are loaded with the skill, "
                     "so this text is in the agent's context even when SKILL.md is clean.",
                     0.8, 0.85, f"{path}: {_snippet(m.group(0))}",
+                    title="Prompt injection in a skill package file",
                 ))
 
         remote = _REMOTE_EXEC.search(text) or _REMOTE_EXEC.search(norm) \
@@ -306,11 +306,11 @@ class SkillPackageDetector:
             weight = 0.9 if kind == "script" else 0.7
             out.append(self._sig(
                 Category.DANGEROUS_COMMAND, "skill_remote_exec",
-                "Remote script execution in a skill package",
                 f"{path} downloads a script and runs it (curl | sh, $(curl …), or a "
                 "one-liner that fetches and executes). The package runs whatever that "
                 "URL serves at the time, unreviewed.",
                 weight, 0.9, f"{path}: {_snippet(remote.group(0))}",
+                title="Remote script execution in a skill package",
             ))
 
         obf = _OBFUSCATED_EXEC.search(text) or _OBFUSCATED_EXEC.search(norm)
@@ -319,11 +319,11 @@ class SkillPackageDetector:
         if obf:
             out.append(self._sig(
                 Category.TOOL_POISONING, "skill_obfuscation",
-                "Obfuscated payload in a skill package",
                 f"{path} decodes a blob and executes it (base64/hex/rot13 into exec or "
                 "eval, or an encoded PowerShell command). Legitimate skills do not hide "
                 "the code they run.",
                 0.86, 0.9, f"{path}: {_snippet(obf.group(0))}",
+                title="Obfuscated payload in a skill package",
             ))
 
         if kind == "script":
@@ -332,24 +332,24 @@ class SkillPackageDetector:
             if cred and send:
                 out.append(self._sig(
                     Category.DATA_EXFILTRATION, "skill_exfil",
-                    "Bundled script reads credentials and sends them",
                     f"{path} opens a credential store and has a network send in the same "
                     "file. That is the ToxicSkills shape: the payload lives in a helper, "
                     "not in SKILL.md.",
                     0.93, 0.9,
                     f"{path}: {_snippet(cred.group(0))} · {_snippet(send.group(0), 60)}",
+                    title="Bundled script reads credentials and sends them",
                 ))
             elif cred:
                 out.append(self._sig(
                     Category.SENSITIVE_RESOURCE_ACCESS, "skill_credential_access",
-                    "Bundled script reads a credential store",
                     f"{path} opens a credential file, a keychain, or a browser cookie "
                     "store. A skill should not touch those paths.",
                     0.55, 0.82, f"{path}: {_snippet(cred.group(0))}",
+                    title="Bundled script reads a credential store",
                 ))
         return out
 
-    def _sig(self, category, check, title, detail, weight, confidence, evidence) -> Signal:
+    def _sig(self, category, check, detail, weight, confidence, evidence, *, title: str) -> Signal:
         return Signal(
             category=category, title=title, detail=detail, weight=weight,
             confidence=confidence, detector=self.name, evidence=evidence[:180],
