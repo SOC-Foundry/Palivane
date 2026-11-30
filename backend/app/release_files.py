@@ -33,6 +33,8 @@ ALLOW = {
     "palivane-ci-scan": "cli/palivane-ci-scan",
     # Read-only: an org's findings from a terminal, on a console-read key (audited).
     "palivane-findings": "cli/palivane-findings",
+    # Read-only: the org's CycloneDX AI-BOM, on the same console-read key.
+    "palivane-ai-bom": "cli/palivane-ai-bom",
     "palivane-otel": "cli/palivane-otel",
     "palivane-desktop": "cli/palivane-desktop",
     "palivane_addon.py": "proxy/palivane_addon.py",

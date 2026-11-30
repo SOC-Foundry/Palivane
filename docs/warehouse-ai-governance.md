@@ -86,3 +86,12 @@ A new warehouse-LLM connector (distinct from the OAuth-grant SaaS connectors):
    a clear "enable inference tables for prompt capture" nudge.
 3. (Later, opt-in) Inline enforcement helpers: a Snowflake UDF/view wrapper and Databricks AI
    Gateway guardrail config — customer-installed, not agentless.
+
+## AI-BOM
+
+A configured Snowflake or Databricks connector, a `channel=warehouse` finding, or discovery
+of those tools becomes a CycloneDX **service** (`palivane:inventory=warehouse-ai`) on
+`GET /api/export/ai-bom`. The service names the platform, connector labels, sync status,
+finding count, and (for Cortex) the function names seen in finding subjects. It does not
+include the credential, the prompt text, or a model id the connector never stored. See
+[AI-BOM](ai-bom.md).

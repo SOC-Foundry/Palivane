@@ -34,9 +34,12 @@ from .release_files import ALLOW as _ALLOW, resolve as _resolve, served_files
 # palivane-findings (an operator's read-only view of the org's findings) IS installed
 # everywhere: a stdlib script that does nothing without a console-read key, and the
 # admin's own laptop is where the installer runs too (it took a curl to get it the first
-# time, 2026-11-13).
+# time, 2026-11-13). palivane-ai-bom is the same kind of read, but it is an assessment
+# artifact an admin runs once, not a plane on every laptop, so it is served and not
+# auto-installed.
 _INSTALLER_SKIP = {"palivane_addon.py", "palivane-reenroll.ps1", "palivane-desktop.ps1",
-                   "palivane-s3-scan", "palivane-dbscan", "palivane-github-scan", "palivane-ci-scan"}
+                   "palivane-s3-scan", "palivane-dbscan", "palivane-github-scan", "palivane-ci-scan",
+                   "palivane-ai-bom"}
 _CLI_TOOLS = [n for n in _ALLOW if n not in _INSTALLER_SKIP]
 
 def _base_url() -> str:

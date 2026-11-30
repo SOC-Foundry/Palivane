@@ -220,7 +220,49 @@ function Closeout({ c }) {
           </p>
         )}
       </div>
+
+      {c.ai_bom && <AiBom c={c.ai_bom} />}
     </>
+  );
+}
+
+function AiBom({ c }) {
+  const counts = c.counts || {};
+  const rows = [
+    ["Devices", counts.device],
+    ["Registered agents", counts["registered-agent"]],
+    ["Coding agents", counts["coding-agent"]],
+    ["AI apps", counts["ai-app"]],
+    ["Browser AI extensions", counts["browser-extension"]],
+    ["MCP servers", counts["mcp-server"]],
+    ["MCP tools", counts["mcp-tool"]],
+    ["Models", counts.model],
+    ["Capability passports", counts.passport],
+    ["Skills", counts.skill],
+    ["Plugins", counts.plugin],
+    ["OAuth grants", counts["oauth-grant"]],
+    ["Warehouse AI", counts["warehouse-ai"]],
+  ];
+  return (
+    <div className="panel settings-card">
+      <h2>Appendix: AI bill of materials</h2>
+      <p className="muted">{c.note}</p>
+      <p className="muted">CycloneDX {c.spec_version}. {c.generated_at ? `Generated ${new Date(c.generated_at).toLocaleString()}.` : ""}
+         {" "}The evidence pack attaches that inventory as {c.attachment}.</p>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead><tr><th>Inventory</th><th>Observed</th></tr></thead>
+          <tbody>
+            {rows.map(([label, n]) => (
+              <tr key={label}><td>{label}</td><td>{n || 0}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {(c.truncated || []).length > 0 && (
+        <p className="muted">The file stops at 2,000 rows of: {c.truncated.join(", ")}.</p>
+      )}
+    </div>
   );
 }
 
@@ -230,6 +272,18 @@ export default function Report() {
   const [closeout, setCloseout] = useState(null);
   const [closeErr, setCloseErr] = useState(null);
   const [packing, setPacking] = useState(false);
+  const [bomming, setBomming] = useState(false);
+  const [err, setErr] = useState(null);
+  async function aiBom() {
+    setBomming(true);
+    try {
+      const { blob, name } = await api.exportAiBom();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { setErr(String(e.message || e)); }
+    finally { setBomming(false); }
+  }
   async function evidence() {
     setPacking(true);
     try {
@@ -240,7 +294,6 @@ export default function Report() {
     } catch (e) { setErr(String(e.message || e)); }
     finally { setPacking(false); }
   }
-  const [err, setErr] = useState(null);
 
   const load = useCallback(async () => {
     setErr(null);
@@ -273,8 +326,12 @@ export default function Report() {
           <button type="button" className="primary-btn slim" onClick={() => window.print()}>
             Print / save PDF
           </button>
+          <button type="button" className="ghost-btn" onClick={aiBom} disabled={bomming}
+                  title="CycloneDX 1.7 AI-BOM of the current inventory">
+            {bomming ? "Preparing…" : "Download AI-BOM"}
+          </button>
           <button type="button" className="ghost-btn" onClick={evidence} disabled={packing}
-                  title="A zip: this summary, the exposure register, containments, the admin and agent audit trails, and the precision readout">
+                  title="A zip: this summary, the exposure register, containments, the admin and agent audit trails, the precision readout, and the AI-BOM">
             {packing ? "Packing…" : "Evidence pack (zip)"}
           </button>
         </div>

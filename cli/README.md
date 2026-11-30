@@ -20,6 +20,7 @@ without an endpoint agent: each is an app-scoped hook/shim that rides the existi
 | `palivane-import` | pipe **TruffleHog / Gitleaks / GitGuardian** output into Palivane | `POST /api/scan/import` |
 | `palivane-otel` | bridge **claude-otel** telemetry (Claude Code OTEL) into Palivane | `POST /api/ingest/{ai-usage,mcp}` |
 | `palivane-findings` | **read** the org's findings from a terminal (console-read key; every read audited) | `GET /api/export/findings[/{id}]` |
+| `palivane-ai-bom` | **read** the org's CycloneDX 1.7 AI-BOM (console-read key; every pull audited). Served at `/cli/palivane-ai-bom`, not auto-installed | `GET /api/export/ai-bom` |
 
 All of them are **monitor by default, fail-open always**: Palivane being down or slow
 never blocks a developer. Enforcement is opt-in per plane (env vars below). `palivane-otel`

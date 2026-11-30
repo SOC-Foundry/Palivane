@@ -205,7 +205,9 @@ def test_evidence_pack_has_every_file_and_is_audited(client, db_factory, left, m
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = set(z.namelist())
     assert names == {"README.txt", "summary.json", "exposures.csv", "containments.csv",
-                     "admin_audit.csv", "agent_activity.jsonl", "precision.csv", "precision.json"}
+                     "admin_audit.csv", "agent_activity.jsonl", "precision.csv", "precision.json",
+                     "ai-bom.cdx.json"}
+    assert "CycloneDX" in z.read("README.txt").decode()
     summary = json.loads(z.read("summary.json"))
     assert summary["days"] == 7 and "findings" in summary and "by_severity" in summary
     exposures_csv = z.read("exposures.csv").decode()

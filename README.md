@@ -98,6 +98,12 @@ at an LLM gateway, a browser extension, and a network egress proxy, and either r
 - **Multi-tenant + self-serve** — org signup, role-based console (admin/analyst), per-org
   API keys, and a **Connect** page that generates copy-paste install config for every
   source.
+- **AI-BOM (CycloneDX 1.7)** — `GET /api/export/ai-bom` (console **Download AI-BOM**, or
+  `palivane-ai-bom`) writes the inventory the console already holds as a CycloneDX AI/ML-BOM:
+  devices, agents and AI apps, MCP servers and tools, gateway models, capability passports,
+  OAuth grants, and Snowflake Cortex / Databricks usage. The 7-day assessment closeout
+  summarizes it, and the evidence pack attaches `ai-bom.cdx.json`. See
+  [`docs/ai-bom.md`](docs/ai-bom.md).
 - **Shadow-AI discovery** — an inventory of every AI tool in use (sanctioned or not),
   built from CASB/SWG/proxy/DNS **logs** (`/api/discovery/ingest`) *and* live capture, rolled
   up **by tool and by team** with a risk score. Because Palivane inspects content, the inventory
@@ -518,6 +524,7 @@ All paths except `/api/health` and `/api/auth/login` require `Authorization: Bea
 | GET    | `/api/audit`             | The tenant's admin audit trail (who did what, when); filterable by `action` (admin). |
 | GET    | `/api/export/tenant`     | Full self-serve data export (JSON): tenant config, users, keys, findings, audit log, SSO/upstream config, DPA record. Secrets excluded; `?include_content=true` decrypts finding content (admin). |
 | GET    | `/api/export/findings`   | Export findings as JSONL for SIEM ingest (pull); filter by `severity`/`surface`. Admin session or an `ak_…` API key; `?since=<ISO 8601>` makes the pull incremental (oldest-first, next watermark in `X-Palivane-Next-Since`). |
+| GET    | `/api/export/ai-bom`     | CycloneDX 1.7 AI-BOM (`application/vnd.cyclonedx+json`) of the current inventory. Admin or auditor session, or a console-read `ak_…` key (`palivane-ai-bom`). Also attached to the evidence pack and summarized on `GET /api/reports/closeout`. See [`docs/ai-bom.md`](docs/ai-bom.md). |
 | GET    | `/api/siem/status`       | Delivery health for the out-of-band sinks (SIEM push / S3 findings / event archive): attempt & failure counts and the last error per sink (admin). |
 | GET    | `/api/setup-status`      | Per-plane activity (findings in last 24h) + enforce/judge state, for the console health card. |
 | POST   | `/api/alerts/test`       | Send a sample alert to the tenant's configured webhook (admin). |

@@ -6,6 +6,10 @@ coverage uses the same plane names as ``/api/setup-status`` and the same surface
 data are findings whose stored signals already pass ``confirmed_leak`` — a high-entropy guess
 is not counted. Precision is the readout. The enforce date is a recommendation from those
 facts and the trial clock, and it is omitted when the facts do not support one.
+
+``ai_bom`` is the appendix: a summary of the CycloneDX 1.7 AI-BOM built from the same
+inventory (``app.ai_bom``). The document itself is ``GET /api/export/ai-bom`` and the
+``ai-bom.cdx.json`` file in the evidence pack. It is the current inventory, not this window.
 """
 from __future__ import annotations
 
@@ -223,12 +227,16 @@ def build_closeout(db: Session, tenant_id: int, days: int = ASSESSMENT_DAYS,
         trial_days=settings.trial_days,
         min_judged=int((prec.get("limits") or {}).get("min_judged") or MIN_JUDGED),
     )
+    from .ai_bom import appendix, build_ai_bom
+    bom = build_ai_bom(db, tenant_id, org=(tenant.slug if tenant else "") or "org",
+                       sanctioned=sanctioned or "", now=now)
     return {
         "days": days,
         "generated_at": now.isoformat(),
         "truncated": truncated,
         # Where each section is read from. The page does not add a detector of its own.
         "sources": ["/api/stats", "/api/setup-status", "/api/discovery/inventory", "/api/precision"],
+        "ai_bom": appendix(bom),
         "planes": planes,
         "unsanctioned": unsanctioned,
         "unsanctioned_tools": int((inv.get("summary") or {}).get("unsanctioned_tools") or 0),

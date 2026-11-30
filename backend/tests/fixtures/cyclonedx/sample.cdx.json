@@ -1,0 +1,848 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:11111111-2222-4333-8444-555555555555",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-30T19:00:00Z",
+    "lifecycles": [
+      {
+        "phase": "discovery"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "bom-ref": "tool:palivane",
+          "name": "Palivane",
+          "publisher": "Palivane",
+          "description": "Generated this AI-BOM from the organization's Palivane inventory."
+        }
+      ]
+    },
+    "manufacturer": {
+      "name": "Palivane"
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "inventory:acme",
+      "name": "acme AI inventory",
+      "description": "Point-in-time inventory of AI agents, applications, models, MCP servers, and related services observed by Palivane for this organization. A plane that has not reported is absent, not proven unused. OAuth scope lists are not retained after ingest. Warehouse entries are post-hoc monitoring of Snowflake Cortex and Databricks.",
+      "properties": [
+        {
+          "name": "palivane:org",
+          "value": "acme"
+        },
+        {
+          "name": "palivane:spec",
+          "value": "1.7"
+        },
+        {
+          "name": "palivane:count.ai-app",
+          "value": "2"
+        },
+        {
+          "name": "palivane:count.browser-extension",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.coding-agent",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.device",
+          "value": "2"
+        },
+        {
+          "name": "palivane:count.mcp-server",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.mcp-tool",
+          "value": "2"
+        },
+        {
+          "name": "palivane:count.model",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.oauth-grant",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.passport",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.plugin",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.registered-agent",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.skill",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.warehouse-ai",
+          "value": "2"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "agent:1-deploy-bot",
+      "name": "deploy-bot",
+      "description": "Agent identity registered in Palivane. The credential is not in this BOM.",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "registered-agent"
+        },
+        {
+          "name": "palivane:kind",
+          "value": "service"
+        },
+        {
+          "name": "palivane:role",
+          "value": "release"
+        },
+        {
+          "name": "palivane:active",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "ai-app:chatgpt",
+      "name": "ChatGPT",
+      "description": "AI assistant in the shadow-AI discovery inventory.",
+      "group": "assistant",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "ai-app"
+        },
+        {
+          "name": "palivane:sanctioned",
+          "value": "false"
+        },
+        {
+          "name": "palivane:users",
+          "value": "1"
+        },
+        {
+          "name": "palivane:events",
+          "value": "1"
+        },
+        {
+          "name": "palivane:sensitive-events",
+          "value": "1"
+        },
+        {
+          "name": "palivane:sources",
+          "value": "oauth"
+        },
+        {
+          "name": "palivane:risk",
+          "value": "100"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "ai-app:claude",
+      "name": "Claude",
+      "description": "AI assistant in the shadow-AI discovery inventory.",
+      "group": "assistant",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "ai-app"
+        },
+        {
+          "name": "palivane:domain",
+          "value": "claude.ai"
+        },
+        {
+          "name": "palivane:sanctioned",
+          "value": "false"
+        },
+        {
+          "name": "palivane:users",
+          "value": "1"
+        },
+        {
+          "name": "palivane:events",
+          "value": "2"
+        },
+        {
+          "name": "palivane:sensitive-events",
+          "value": "0"
+        },
+        {
+          "name": "palivane:sources",
+          "value": "log"
+        },
+        {
+          "name": "palivane:risk",
+          "value": "25"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00"
+        }
+      ],
+      "externalReferences": [
+        {
+          "url": "https://claude.ai",
+          "type": "website"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "browser-ext:ofpnmcalabcbjgholdjcjblkibolbppb",
+      "name": "Monica",
+      "description": "AI browser extension reported by Palivane's extension.",
+      "version": "3.1.0",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "browser-extension"
+        },
+        {
+          "name": "palivane:extension-id",
+          "value": "ofpnmcalabcbjgholdjcjblkibolbppb"
+        },
+        {
+          "name": "palivane:devices",
+          "value": "1"
+        },
+        {
+          "name": "palivane:enabled-devices",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "coding-agent:claude-code",
+      "name": "claude-code",
+      "description": "Coding assistant observed on a device inventory or a sensor heartbeat.",
+      "version": "2.1.4",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "coding-agent"
+        },
+        {
+          "name": "palivane:sources",
+          "value": "device,sensor"
+        },
+        {
+          "name": "palivane:versions",
+          "value": "2.1.4"
+        },
+        {
+          "name": "palivane:devices",
+          "value": "1"
+        },
+        {
+          "name": "palivane:sensors",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "device",
+      "bom-ref": "device:alice-laptop",
+      "name": "alice@laptop",
+      "description": "Endpoint that reported AI assets or browser extensions to Palivane.",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "device"
+        },
+        {
+          "name": "palivane:actor",
+          "value": "alice@acme.com"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        },
+        {
+          "name": "palivane:count.agent",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.mcp_server",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.plugin",
+          "value": "1"
+        },
+        {
+          "name": "palivane:count.skill",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "type": "device",
+      "bom-ref": "device:browser-1",
+      "name": "browser-1",
+      "description": "Endpoint that reported AI assets or browser extensions to Palivane.",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "device"
+        },
+        {
+          "name": "palivane:actor",
+          "value": "alice@acme.com"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        },
+        {
+          "name": "palivane:count.browser_extension",
+          "value": "2"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "mcp-server:files",
+      "name": "files",
+      "description": "MCP server declared in a device config. Arguments, environment, and URL paths are not stored.",
+      "version": "1.2.0",
+      "group": "mcp",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "mcp-server"
+        },
+        {
+          "name": "palivane:transport",
+          "value": "stdio"
+        },
+        {
+          "name": "palivane:package",
+          "value": "npm:@acme/files"
+        },
+        {
+          "name": "palivane:command",
+          "value": "npx"
+        },
+        {
+          "name": "palivane:config-files",
+          "value": "~/.claude.json"
+        },
+        {
+          "name": "palivane:versions",
+          "value": "1.2.0"
+        },
+        {
+          "name": "palivane:devices",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "mcp-tool:bash",
+      "name": "Bash",
+      "description": "MCP tool name counted on a sensor heartbeat. The heartbeat does not record which server exposed it.",
+      "group": "mcp",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "mcp-tool"
+        },
+        {
+          "name": "palivane:calls",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "mcp-tool:read_file",
+      "name": "read_file",
+      "description": "MCP tool name counted on a sensor heartbeat. The heartbeat does not record which server exposed it.",
+      "group": "mcp",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "mcp-tool"
+        },
+        {
+          "name": "palivane:calls",
+          "value": "4"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "model:claude-sonnet-4-5",
+      "name": "claude-sonnet-4-5",
+      "description": "Model identifier observed on the Palivane LLM gateway. Weights, training data, and prompts are not in this BOM.",
+      "supplier": {
+        "name": "Anthropic"
+      },
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "model"
+        },
+        {
+          "name": "palivane:findings",
+          "value": "2"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "task": "text-generation"
+        },
+        "properties": [
+          {
+            "name": "palivane:observed-via",
+            "value": "llm-gateway"
+          },
+          {
+            "name": "palivane:task-source",
+            "value": "inferred-from-gateway"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "passport:1",
+      "name": "Capability passport for deploy-bot",
+      "description": "Signed capability scope for one agent. The token and its jti are not included.",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "passport"
+        },
+        {
+          "name": "palivane:agent",
+          "value": "deploy-bot"
+        },
+        {
+          "name": "palivane:live",
+          "value": "true"
+        },
+        {
+          "name": "palivane:servers",
+          "value": "files"
+        },
+        {
+          "name": "palivane:tools",
+          "value": "read_file"
+        },
+        {
+          "name": "palivane:commands",
+          "value": "git *"
+        },
+        {
+          "name": "palivane:providers",
+          "value": "anthropic"
+        },
+        {
+          "name": "palivane:uses",
+          "value": "0"
+        },
+        {
+          "name": "palivane:note",
+          "value": "release day"
+        },
+        {
+          "name": "palivane:issued-by",
+          "value": "admin@acme.com"
+        }
+      ],
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "token",
+          "id": "1",
+          "state": "active",
+          "creationDate": "2026-11-30T19:00:00Z",
+          "activationDate": "2026-11-30T19:00:00Z",
+          "expirationDate": "2026-11-30T20:00:00Z"
+        }
+      }
+    },
+    {
+      "type": "application",
+      "bom-ref": "plugin:docs-writer",
+      "name": "docs-writer",
+      "description": "Agent plugin recorded by the device posture inventory.",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "plugin"
+        },
+        {
+          "name": "palivane:devices",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "skill:review-pr",
+      "name": "review-pr",
+      "description": "Agent skill recorded by the device posture inventory.",
+      "version": "0.3.0",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "skill"
+        },
+        {
+          "name": "palivane:versions",
+          "value": "0.3.0"
+        },
+        {
+          "name": "palivane:devices",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    }
+  ],
+  "services": [
+    {
+      "bom-ref": "oauth-grant:chatgpt-erin-acme.com",
+      "name": "ChatGPT grant for erin@acme.com",
+      "description": "OAuth grant of an AI app into a SaaS tenant. Scope lists are not kept after ingest; sensitive means the grant held a broad data scope when it was recorded. A later capture observation replaces the source, and the app stays in the inventory.",
+      "provider": {
+        "name": "ChatGPT"
+      },
+      "authenticated": true,
+      "x-trust-boundary": true,
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "confidential",
+          "name": "saas data",
+          "description": "Data the granted app can read from the SaaS tenant, plus prompts sent to it."
+        }
+      ],
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "oauth-grant"
+        },
+        {
+          "name": "palivane:actor",
+          "value": "erin@acme.com"
+        },
+        {
+          "name": "palivane:tool",
+          "value": "ChatGPT"
+        },
+        {
+          "name": "palivane:sensitive",
+          "value": "true"
+        },
+        {
+          "name": "palivane:events",
+          "value": "1"
+        },
+        {
+          "name": "palivane:account-type",
+          "value": "unknown"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "bom-ref": "warehouse:databricks",
+      "name": "Databricks",
+      "description": "Databricks Model Serving usage observed by the read-only connector or by discovery. Prompts are read from an AI Gateway inference table when one is configured. The served model id is not stored separately from the finding.",
+      "provider": {
+        "name": "Databricks"
+      },
+      "authenticated": true,
+      "x-trust-boundary": true,
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "internal",
+          "name": "prompts",
+          "description": "Request prompts read from a Databricks inference table."
+        }
+      ],
+      "trustZone": "warehouse",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "warehouse-ai"
+        },
+        {
+          "name": "palivane:platform",
+          "value": "databricks"
+        },
+        {
+          "name": "palivane:connectors",
+          "value": "prod"
+        },
+        {
+          "name": "palivane:connector-count",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-sync",
+          "value": "2026-11-30T19:00:00Z"
+        },
+        {
+          "name": "palivane:last-sync-status",
+          "value": "ok"
+        },
+        {
+          "name": "palivane:findings",
+          "value": "1"
+        },
+        {
+          "name": "palivane:discovered-events",
+          "value": "0"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "bom-ref": "warehouse:snowflake",
+      "name": "Snowflake Cortex",
+      "description": "Snowflake Cortex usage observed by the read-only connector or by discovery. Only literal prompts in QUERY_HISTORY are scored; a prompt read from a column is not in the SQL, and the model id is not stored separately from the function name.",
+      "provider": {
+        "name": "Snowflake"
+      },
+      "authenticated": true,
+      "x-trust-boundary": true,
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "internal",
+          "name": "prompts",
+          "description": "Literal prompts extracted from Snowflake QUERY_HISTORY."
+        }
+      ],
+      "trustZone": "warehouse",
+      "properties": [
+        {
+          "name": "palivane:inventory",
+          "value": "warehouse-ai"
+        },
+        {
+          "name": "palivane:platform",
+          "value": "snowflake"
+        },
+        {
+          "name": "palivane:connectors",
+          "value": "prod"
+        },
+        {
+          "name": "palivane:connector-count",
+          "value": "1"
+        },
+        {
+          "name": "palivane:last-sync",
+          "value": "2026-11-30T19:00:00Z"
+        },
+        {
+          "name": "palivane:last-sync-status",
+          "value": "ok"
+        },
+        {
+          "name": "palivane:findings",
+          "value": "2"
+        },
+        {
+          "name": "palivane:functions",
+          "value": "COMPLETE,SUMMARIZE"
+        },
+        {
+          "name": "palivane:discovered-events",
+          "value": "0"
+        },
+        {
+          "name": "palivane:last-seen",
+          "value": "2026-11-30T19:00:00Z"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "inventory:acme",
+      "dependsOn": [
+        "agent:1-deploy-bot",
+        "ai-app:chatgpt",
+        "ai-app:claude",
+        "browser-ext:ofpnmcalabcbjgholdjcjblkibolbppb",
+        "coding-agent:claude-code",
+        "device:alice-laptop",
+        "device:browser-1",
+        "mcp-server:files",
+        "mcp-tool:bash",
+        "mcp-tool:read_file",
+        "model:claude-sonnet-4-5",
+        "passport:1",
+        "plugin:docs-writer",
+        "skill:review-pr",
+        "oauth-grant:chatgpt-erin-acme.com",
+        "warehouse:databricks",
+        "warehouse:snowflake"
+      ]
+    },
+    {
+      "ref": "agent:1-deploy-bot",
+      "dependsOn": []
+    },
+    {
+      "ref": "ai-app:chatgpt",
+      "dependsOn": []
+    },
+    {
+      "ref": "ai-app:claude",
+      "dependsOn": []
+    },
+    {
+      "ref": "browser-ext:ofpnmcalabcbjgholdjcjblkibolbppb",
+      "dependsOn": []
+    },
+    {
+      "ref": "coding-agent:claude-code",
+      "dependsOn": []
+    },
+    {
+      "ref": "device:alice-laptop",
+      "dependsOn": []
+    },
+    {
+      "ref": "device:browser-1",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp-server:files",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp-tool:bash",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcp-tool:read_file",
+      "dependsOn": []
+    },
+    {
+      "ref": "model:claude-sonnet-4-5",
+      "dependsOn": []
+    },
+    {
+      "ref": "passport:1",
+      "dependsOn": []
+    },
+    {
+      "ref": "plugin:docs-writer",
+      "dependsOn": []
+    },
+    {
+      "ref": "skill:review-pr",
+      "dependsOn": []
+    },
+    {
+      "ref": "oauth-grant:chatgpt-erin-acme.com",
+      "dependsOn": []
+    },
+    {
+      "ref": "warehouse:databricks",
+      "dependsOn": []
+    },
+    {
+      "ref": "warehouse:snowflake",
+      "dependsOn": []
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete",
+      "bom-ref": "composition:inventory",
+      "assemblies": [
+        "agent:1-deploy-bot",
+        "ai-app:chatgpt",
+        "ai-app:claude",
+        "browser-ext:ofpnmcalabcbjgholdjcjblkibolbppb",
+        "coding-agent:claude-code",
+        "device:alice-laptop",
+        "device:browser-1",
+        "mcp-server:files",
+        "mcp-tool:bash",
+        "mcp-tool:read_file",
+        "model:claude-sonnet-4-5",
+        "passport:1",
+        "plugin:docs-writer",
+        "skill:review-pr",
+        "oauth-grant:chatgpt-erin-acme.com",
+        "warehouse:databricks",
+        "warehouse:snowflake"
+      ]
+    }
+  ]
+}
