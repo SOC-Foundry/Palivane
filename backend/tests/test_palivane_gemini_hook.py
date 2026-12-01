@@ -172,3 +172,12 @@ def test_config_parses_exclude_dirs(monkeypatch):
     monkeypatch.setenv("PALIVANE_HOOK_EXCLUDE_DIRS", "/a/repo,/b/dir")
     ex = hook.read_config()["exclude"]
     assert hook.os.path.realpath("/a/repo") in ex and hook.os.path.realpath("/b/dir") in ex
+
+
+def test_a_hold_is_a_deny_that_says_to_retry():
+    verdict = {"action": "hold", "hold": {"stop": True, "message":
+               "Pending approval from sre@acme.com. Retry this tool call after they approve it in Slack."}}
+    assert hook.should_hold(verdict) is True
+    out = hook.hold_output(verdict)
+    assert out["decision"] == "deny"
+    assert "Pending approval" in out["reason"] and "retry" in out["reason"].lower()

@@ -262,15 +262,22 @@ def test_a_per_user_override_reaches_a_tool_call_end_to_end(client, raw_client, 
         out = capsys.readouterr().out.strip()
         return json.loads(out) if out else None
 
+    # An ordinary call before any prompt is still monitor: detached, nothing to enforce with.
+    echo = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": "echo hi"}, "cwd": "/w"}
+    assert drive(echo) is None and detached and not inline
+    detached.clear()
+    # A delete does not wait for that prompt. It is scanned inline, and the per-user
+    # enforce stance on the verdict denies it. (A hook that waited would time out and,
+    # on Claude Code, fail open.)
     rm = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
           "tool_input": {"command": "rm -rf /"}, "cwd": "/w"}
-    assert drive(rm) is None and detached and not inline          # before any prompt: monitor
-    detached.clear()
-    drive({"hook_event_name": "UserPromptSubmit", "prompt": "tidy up the build dir", "cwd": "/w"})
-    assert inline == ["/api/ingest/ai-usage"]
     out = drive(rm)
-    assert inline[-1] == "/api/ingest/mcp" and not detached
+    assert inline == ["/api/ingest/mcp"] and not detached
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    # That verdict also teaches the hook, so the next ordinary call is inline too.
+    drive({"hook_event_name": "UserPromptSubmit", "prompt": "tidy up the build dir", "cwd": "/w"})
+    assert "/api/ingest/ai-usage" in inline
 
 
 # --- ASK where the host has one --------------------------------------------------------

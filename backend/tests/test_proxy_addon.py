@@ -191,6 +191,10 @@ def test_claude_in_chrome_host_is_inspected_but_never_harvested():
 
 def test_should_block():
     assert addon.should_block({"action": "block"}, enforce=True)
+    held = {"action": "hold", "hold": {"stop": True, "message":
+            "Pending approval from sre@acme.com. Retry this tool call after they approve it in Slack."}}
+    assert addon.should_block(held, enforce=False)
+    assert "Pending approval" in addon.mcp_block_body(held).decode()
     assert not addon.should_block({"action": "block"}, enforce=False)
     assert not addon.should_block({"action": "warn"}, enforce=True)
     assert not addon.should_block({"action": "allow"}, enforce=True)

@@ -634,6 +634,32 @@ def test_monitor_mode_reports_in_the_background_and_never_asks(monkeypatch, caps
     assert calls == {"scan": 0, "sent": 1}            # no inline scan, so nothing to ask about
 
 
+def test_a_deploy_in_monitor_mode_is_denied_for_retry_without_waiting(monkeypatch, capsys):
+    """Hold cannot block the hook until a person answers: Claude Code's timeout fails
+    open. The hook denies at once, and only because it scanned this call inline."""
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+             "tool_input": {"command": "kubectl apply -f prod.yaml"}, "cwd": "/work"}
+    verdict = {"action": "hold", "hold": {
+        "stop": True, "approver": "sre@acme.com",
+        "message": "Pending approval from sre@acme.com. Retry this tool call after they approve it in Slack."}}
+    rc, out, calls = _run_hook(monkeypatch, capsys, event, verdict, enforce=False)
+    assert rc == 0 and calls == {"scan": 1, "sent": 0}
+    decision = out["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny"
+    assert "Pending approval" in decision["permissionDecisionReason"]
+    assert "retry" in decision["permissionDecisionReason"].lower()
+
+
+def test_a_confirmed_secret_wins_over_a_hold(monkeypatch, capsys):
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+             "tool_input": {"command": "kubectl apply -f prod.yaml"}, "cwd": "/work"}
+    verdict = {"action": "hold", "force_block": True, "risk_score": 95, "severity": "critical",
+               "signals": [{"category": "secret_leak"}], "hold": {"stop": True, "message": "Pending approval"}}
+    _, out, _ = _run_hook(monkeypatch, capsys, event, verdict, enforce=False)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "Pending" not in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
 def test_a_prompt_never_asks(monkeypatch, capsys):
     # Claude Code's UserPromptSubmit can only block; an ask there is not a thing it understands.
     event = {"hook_event_name": "UserPromptSubmit", "prompt": "please refactor this", "cwd": "/work"}

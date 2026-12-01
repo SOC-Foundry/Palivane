@@ -554,6 +554,9 @@ class TenantUpdate(BaseModel):
     redact_mode: Literal["on", "off", "inherit"] | None = None   # coaching mode (tri-state)
     self_justify: Literal["on", "off", "inherit"] | None = None  # justified-proceed (tri-state)
     ask_on_warn: Literal["on", "off", "inherit"] | None = None   # ASK verdict (tri-state)
+    # Human approval for high-impact actions (app/approvals.py). None = leave unchanged.
+    # {"rules": []} turns it off. timeout_action defaults to deny.
+    approval_policy: dict | None = None
     # Tokenize personal data in gateway traffic for this org (tri-state).
     gateway_tokenize: Literal["on", "off", "inherit"] | None = None
     # Redact-on-block: what a client may do with a block it can clear by removing values.

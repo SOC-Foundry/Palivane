@@ -51,6 +51,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -190,10 +191,17 @@ def guess_server_name(argv: list[str]) -> str:
 
 def block_reply(req_id, verdict: dict) -> bytes:
     """JSON-RPC error frame returned to the client instead of the risky request/result."""
-    cats = ", ".join(dict.fromkeys(
-        s.get("category", "") for s in verdict.get("signals", []) if s.get("category")))
-    msg = (f"Blocked by Palivane: risky MCP activity ({cats or 'policy'}) — "
-           f"risk {verdict.get('risk_score', 0)}/{verdict.get('severity', 'high')}.")
+    hold = verdict.get("hold") if isinstance(verdict, dict) else None
+    if isinstance(hold, dict) and hold.get("message"):
+        msg = str(hold["message"])
+    elif isinstance(verdict, dict) and verdict.get("action") == "hold":
+        msg = ("Pending approval. Retry this tool call after it is approved in Slack. "
+               "If nobody decides in time, your organization's policy denies it.")
+    else:
+        cats = ", ".join(dict.fromkeys(
+            s.get("category", "") for s in verdict.get("signals", []) if s.get("category")))
+        msg = (f"Blocked by Palivane: risky MCP activity ({cats or 'policy'}) — "
+               f"risk {verdict.get('risk_score', 0)}/{verdict.get('severity', 'high')}.")
     return (json.dumps({"jsonrpc": "2.0", "id": req_id,
                         "error": {"code": -32001, "message": msg}}) + "\n").encode()
 
@@ -304,11 +312,51 @@ def _breaker_record_locked(token: str, status) -> None:
     _breaker_save(st)
 
 
+# Same shapes palivane-hook treats as worth an inline verdict. A match does not hold
+# the call by itself; it only makes this wrapper wait for the server, which holds when
+# the org's policy says so. Waiting inside the wrapper for a person is not an option:
+# the server returns immediately, and a slow hook on the other agents fails open.
+_HIGH_IMPACT = re.compile(
+    r"(?i)(?:^|[;&|`\n]|&&|\|\|)\s*(?:sudo\s+)?(?:(?:npx|bunx)\s+(?:-\S+\s+)*)?(?:"
+    r"(?:kubectl|oc)\s+(?:apply|delete|rollout|scale|set)\b|"
+    r"helm\s+(?:upgrade|install|uninstall|delete)\b|"
+    r"(?:terraform|terragrunt|tofu)\s+(?:apply|destroy)\b|"
+    r"pulumi\s+(?:up|destroy)\b|"
+    r"(?:docker|podman)\s+push\b|"
+    r"(?:npm|pnpm)\s+publish\b|yarn\s+(?:npm\s+)?publish\b|"
+    r"(?:serverless|sls|sam|cdk|wrangler|fly|flyctl|vercel)\s+(?:deploy|publish)\b|"
+    r"ansible-playbook\b|"
+    r"rm\s+-[^\s]*r|git\s+push\b[^\n]*(?:--force(?:-with-lease)?|-f\b)|"
+    r"(?:curl|wget)\b[^\n]*(?:--data\b|-d\s|-F\s|--upload-file|-T\s)|"
+    r"(?:scp|rsync)\b[^\n]*@|(?:sendmail|msmtp)\b|"
+    r"(?:drop\s+table|delete\s+from|truncate\s+table)\b)")
+_TOOL_IMPACT = re.compile(
+    r"(?i)(?:^|_)(?:deploy|publish|rollout|destroy|drop_table|delete_stack|"
+    r"send_email|send_message|post_message|upload_file)(?:_|$)")
+
+
+def looks_high_impact(activity: dict | None) -> bool:
+    if not isinstance(activity, dict):
+        return False
+    tool = str(activity.get("tool") or "")
+    if _TOOL_IMPACT.search(tool):
+        return True
+    args = str(activity.get("args_text") or "")
+    if len(args) > 400 and not _TOOL_IMPACT.search(tool):
+        args = ""
+    return bool(args and _HIGH_IMPACT.search(args))
+
+
 def should_block(verdict: dict, enforce: bool) -> bool:
     """Mirror of palivane-hook / the proxy: a confirmed secret/PII leak (force_block) is
     blocked even in monitor mode. Everything else blocks under enforce — local
     (PALIVANE_MCP_ENFORCE) or the org's stance from the console (Settings → Enforcement),
-    which the server returns on every verdict."""
+    which the server returns on every verdict. A hold stops regardless: the org already
+    asked a named person, and this wrapper is what can refuse the JSON-RPC call."""
+    if isinstance(verdict, dict) and (
+            verdict.get("action") == "hold"
+            or (isinstance(verdict.get("hold"), dict) and verdict["hold"].get("stop"))):
+        return True
     if verdict.get("force_block"):
         return True
     return (enforce or bool(verdict.get("enforce"))) and verdict.get("action") == "block"
@@ -316,9 +364,13 @@ def should_block(verdict: dict, enforce: bool) -> bool:
 
 def note_org_stance(state: dict, verdict) -> None:
     """Remember the org's live enforce stance from any verdict that carries one. The
-    console can flip it either way; the latest verdict wins."""
+    console can flip it either way; the latest verdict wins. `approval_policy` is the
+    same kind of bit: once the org holds high-impact actions, later calls are scanned
+    inline so a custom rule is not reported only after the tool has run."""
     if isinstance(verdict, dict) and "enforce" in verdict:
         state["org_enforce"] = bool(verdict.get("enforce"))
+    if isinstance(verdict, dict) and "approval_policy" in verdict:
+        state["approval_policy"] = bool(verdict.get("approval_policy"))
 
 
 def enforcing(cfg: dict, state: dict) -> bool:
@@ -559,8 +611,9 @@ def main() -> int:
                 if obj is not None:
                     activity = extract_request_activity(obj)
                     if activity is not None:
-                        if enforcing(cfg, state) and cfg["url"] and cfg["token"] \
-                                and obj.get("id") is not None:
+                        inline = (enforcing(cfg, state) or state.get("approval_policy")
+                                  or looks_high_impact(activity))
+                        if inline and cfg["url"] and cfg["token"] and obj.get("id") is not None:
                             v = scan_mcp(activity, state["server"], cfg["url"],
                                          cfg["token"], cfg["user"], cfg["timeout"])
                             note_org_stance(state, v)

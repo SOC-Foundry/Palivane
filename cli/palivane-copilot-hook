@@ -599,6 +599,30 @@ def ask_output(verdict: dict) -> dict:
     return {"permissionDecision": "ask", "permissionDecisionReason": _ask_message(verdict)}
 
 
+def hold_message(verdict: dict) -> str:
+    hold = verdict.get("hold") if isinstance(verdict, dict) else None
+    if isinstance(hold, dict) and hold.get("message"):
+        return str(hold["message"])
+    return ("Pending approval. Retry this tool call after it is approved in Slack. "
+            "If nobody decides in time, your organization's policy denies it.")
+
+
+def should_hold(verdict: dict) -> bool:
+    """Copilot already scans every tool call inline (its timeoutSec defaults to 30s and a
+    command-hook timeout fails open). Hold is still a deny returned at once: nobody can
+    click Approve inside those 30 seconds."""
+    if not isinstance(verdict, dict) or verdict.get("force_block"):
+        return False
+    if verdict.get("action") == "hold":
+        return True
+    hold = verdict.get("hold")
+    return isinstance(hold, dict) and bool(hold.get("stop"))
+
+
+def hold_output(verdict: dict) -> dict:
+    return {"permissionDecision": "deny", "permissionDecisionReason": hold_message(verdict)}
+
+
 def _send_detached(endpoint: str, payload: dict, cfg: dict) -> None:
     """Report in a detached child so the hook returns instantly (observe-only events)."""
     p = subprocess.Popen(
@@ -717,7 +741,11 @@ def main() -> int:
     # No stdout on allow — Copilot treats exit 0 with no output as proceed.
     if blockable:
         verdict = _post(endpoint, payload, cfg)
-        if should_block(verdict, cfg["enforce"]):
+        if should_block(verdict, cfg["enforce"]) and verdict.get("force_block"):
+            print(json.dumps(block_output(verdict)))
+        elif should_hold(verdict):
+            print(json.dumps(hold_output(verdict)))
+        elif should_block(verdict, cfg["enforce"]):
             print(json.dumps(block_output(verdict)))
         elif should_ask("preToolUse", verdict):
             print(json.dumps(ask_output(verdict)))

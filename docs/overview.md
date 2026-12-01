@@ -69,6 +69,15 @@ per-user, revocable key.
 **Every plane fails open.** If Palivane is unreachable, tools keep working. Confirmed
 secret and personal-data leaks are the one exception and still block.
 
+**High-impact actions can wait for a person.** Org policy names which agent actions
+need approval (deploys, deletes, sending data outside the org) and who approves them.
+The verdict is `hold`: the tool is refused with “pending approval, retry”, the approver
+gets Approve and Deny in Slack, and the same call is allowed once they approve. A
+timeout uses the org’s fallback, which is deny unless the policy says otherwise. Every
+decision is in the audit trail. Hooks cannot wait out a person — they time out in
+seconds, and a timeout often lets the tool run — so the hold returns immediately.
+See [human approval](human-approval.md).
+
 **Agents are covered across vendors.** Claude Code, Cursor, Codex, Gemini CLI, Copilot,
 browser AI and MCP land in one normalized **session timeline**, and a sequence that only
 looks dangerous together (read credentials, run a command, send data out) raises one

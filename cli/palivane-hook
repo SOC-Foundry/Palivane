@@ -27,7 +27,13 @@ policy override also sets) is remembered for an hour under ~/.palivane, so tool 
 inline whenever the server last said this actor is enforced. Under enforce, an org that
 turned on ASK (console Settings → Policy) also has a tool call that scores in the warn band
 put to the developer as Claude Code's own permission prompt, with the reason, instead of
-running silently; a block stays a block. Fails open on any error: Palivane being down never
+running silently; a block stays a block. A high-impact call the org's approval policy
+names (a deploy, a delete, sending data outside the org) is a third verdict, hold: the
+hook denies at once with "pending approval, retry" and the same call is allowed once the
+named approver clicks Approve in Slack. The hook does not wait. Claude Code's PreToolUse
+command hook defaults to 600s but Palivane installs it at 10s, and a hook that hits that
+timeout does not block the tool, so waiting out a person would let the call run.
+Fails open on any error: Palivane being down never
 breaks the developer.
 
 Installed by `palivane-connect` (PreToolUse + UserPromptSubmit entries in
@@ -843,6 +849,138 @@ def ask_output(verdict: dict) -> dict:
     }}
 
 
+# Commands worth a synchronous verdict even in monitor mode, so the first deploy does not
+# slip through before a prompt has taught the hook that this org has an approval policy.
+# The server decides whether to hold. A match here only means "wait for the verdict".
+_HIGH_IMPACT = re.compile(
+    r"(?i)(?:^|[;&|`\n]|&&|\|\|)\s*(?:sudo\s+)?(?:(?:npx|bunx)\s+(?:-\S+\s+)*)?(?:"
+    r"(?:kubectl|oc)\s+(?:apply|delete|rollout|scale|set)\b|"
+    r"helm\s+(?:upgrade|install|uninstall|delete)\b|"
+    r"(?:terraform|terragrunt|tofu)\s+(?:apply|destroy)\b|"
+    r"pulumi\s+(?:up|destroy)\b|"
+    r"(?:docker|podman)\s+push\b|"
+    r"(?:npm|pnpm)\s+publish\b|yarn\s+(?:npm\s+)?publish\b|twine\s+upload\b|"
+    r"(?:serverless|sls|sam|cdk|wrangler|fly|flyctl|vercel)\s+(?:deploy|publish)\b|"
+    r"ansible-playbook\b|gcloud\s+(?:run\s+deploy|app\s+deploy)\b|"
+    r"aws\s+(?:cloudformation\s+deploy|ecs\s+update-service|s3\s+(?:rm|rb))\b|"
+    r"gh\s+(?:workflow\s+run|release\s+create)\b|"
+    r"rm\s+-[^\s]*r|git\s+push\b[^\n]*(?:--force(?:-with-lease)?|-f\b)|"
+    r"(?:curl|wget|http)\b[^\n]*(?:--data\b|-d\s|-F\s|--upload-file|-T\s|--post-file)|"
+    r"(?:scp|rsync)\b[^\n]*@|(?:sendmail|msmtp)\b|"
+    r"(?:drop\s+table|delete\s+from|truncate\s+table)\b)")
+_TOOL_IMPACT = re.compile(
+    r"(?i)(?:^|_)(?:deploy|publish|rollout|destroy|drop_table|delete_stack|"
+    r"send_email|send_message|post_message|upload_file)(?:_|$)")
+_SHELLISH = {"bash", "sh", "zsh", "shell", "run", "run_shell", "run_shell_command",
+             "terminal", "exec", "powershell", "cmd", "command"}
+
+
+def looks_high_impact(activity: dict | None) -> bool:
+    if not isinstance(activity, dict):
+        return False
+    tool = str(activity.get("tool") or "")
+    if _TOOL_IMPACT.search(tool):
+        return True
+    cmd = str(activity.get("shell_command") or "")
+    args = str(activity.get("args_text") or "")
+    if not cmd and (tool.lower() in _SHELLISH or "shell" in tool.lower() or len(args) <= 400):
+        cmd = args
+    return bool(cmd and _HIGH_IMPACT.search(cmd))
+
+
+def hold_message(verdict: dict) -> str:
+    hold = verdict.get("hold") if isinstance(verdict, dict) else None
+    if isinstance(hold, dict) and hold.get("message"):
+        return str(hold["message"])
+    return ("Pending approval. Retry this tool call after it is approved in Slack. "
+            "If nobody decides in time, your organization's policy denies it.")
+
+
+def should_hold(verdict: dict) -> bool:
+    """Hold is the server's third verdict. A confirmed secret still blocks on its own
+    (force_block); this is everything else the approval policy stopped."""
+    if not isinstance(verdict, dict) or verdict.get("force_block"):
+        return False
+    if verdict.get("action") == "hold":
+        return True
+    hold = verdict.get("hold")
+    return isinstance(hold, dict) and bool(hold.get("stop"))
+
+
+def hold_output(verdict: dict) -> dict:
+    """The same shape as a deny. The reason tells the model the call is waiting on a
+    person and that retrying the same call is how it proceeds."""
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": hold_message(verdict),
+    }}
+
+
+# The org has approval rules. Remembered like enforce, so tool calls scan inline after
+# the next prompt (prompts are always inline) even when the command is not an obvious
+# deploy or delete. A custom rule would otherwise run once, detached, before we knew.
+_APPROVAL_FILE = "approval-claude-code.json"
+
+
+def _approval_path() -> str:
+    d = os.path.expanduser(os.getenv("PALIVANE_STATE_DIR", "~/.palivane"))
+    return os.path.join(d, _APPROVAL_FILE)
+
+
+def remember_approval(verdict: dict, cfg: dict, authoritative: bool) -> None:
+    v = verdict.get("approval_policy") if isinstance(verdict, dict) else None
+    if not isinstance(v, bool) or not (v or authoritative):
+        return
+    try:
+        path = _approval_path()
+        if not v:
+            if os.path.exists(path):
+                os.unlink(path)
+            return
+        d = os.path.dirname(path)
+        os.makedirs(d, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=".approval.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump({"key": _enforce_key(cfg), "until": time.time() + _ENFORCE_TTL}, fh)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except Exception:
+        pass
+
+
+def server_approval(cfg: dict) -> bool:
+    try:
+        with open(_approval_path()) as fh:
+            st = json.load(fh)
+        until, now = st.get("until"), time.time()
+        if isinstance(until, bool) or not isinstance(until, (int, float)) or not math.isfinite(until):
+            return False
+        return st.get("key") == _enforce_key(cfg) and now < until <= now + _ENFORCE_TTL
+    except Exception:
+        return False
+
+
+def _finish_tool(verdict: dict, enforce: bool):
+    """(output dict or None). A secret block wins, then a hold, then an ordinary block,
+    then the developer's own ask."""
+    if should_block(verdict, enforce) and verdict.get("force_block"):
+        return deny_output(verdict)
+    if should_hold(verdict):
+        return hold_output(verdict)
+    if should_block(verdict, enforce):
+        return deny_output(verdict)
+    if should_ask("PreToolUse", verdict):
+        return ask_output(verdict)
+    return None
+
+
 def _shown_evidence(evidence: str) -> str:
     """A signal's evidence, safe for the transcript. Known formats are a label ("AWS access
     key id") and pass through; a format-less token comes as its first 10 characters plus
@@ -1509,6 +1647,7 @@ def main() -> int:
         if verdict.get("overridden"):
             _clear_override_token()               # one grant, one send
         remember_enforce(verdict, cfg, authoritative=True)
+        remember_approval(verdict, cfg, authoritative=True)
         if should_block(verdict, cfg["enforce"]):
             out = prompt_block_output(verdict)
             if verdict.get("self_justify") and verdict.get("finding_id"):
@@ -1552,17 +1691,17 @@ def main() -> int:
     # Inline under enforce: the device's own (PALIVANE_ENFORCE), or the server's as last
     # reported (the console's org stance or a per-user override, #278). Otherwise monitor
     # mode stays zero-latency: a detached child posts the report.
-    if cfg["enforce"] or server_enforced(cfg) or contained_offline():
+    if (cfg["enforce"] or server_enforced(cfg) or contained_offline()
+            or server_approval(cfg) or looks_high_impact(activity)):
         verdict = scan_mcp(activity, cfg["url"], cfg["token"], cfg["user"], cfg["timeout"])
         remember_enforce(verdict, cfg, authoritative=False)
+        remember_approval(verdict, cfg, authoritative=False)
         auto_revert(verdict, cfg, event.get("cwd") or os.getcwd())
         if verdict.get("action") == "block" or verdict.get("finding_id"):
             ledger_append(event.get("cwd") or "", event.get("tool_name", ""), _resource, verdict)
-        if should_block(verdict, cfg["enforce"]):
-            print(json.dumps(deny_output(verdict)))
-            return 0
-        if should_ask("PreToolUse", verdict):
-            print(json.dumps(ask_output(verdict)))
+        stopped = _finish_tool(verdict, cfg["enforce"])
+        if stopped is not None:
+            print(json.dumps(stopped))
             return 0
         return 1 if _auth_rejected(verdict) else 0
     _send_detached("/api/ingest/mcp", activity, cfg)
