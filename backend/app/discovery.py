@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from .ai_catalog import CATEGORY_LABEL, classify, classify_name
 from .detectors.shadow_ai import _PERSONAL_EMAIL_DOMAINS
-from .models import BrowserExtension, DiscoveredUsage, TenantDomain, User
+from .models import BrowserExtension, DiscoveredUsage, SaasAgent, TenantDomain, User
 
 
 def _account_type(db, tenant_id, actor: str) -> str:
@@ -324,6 +324,7 @@ def build_inventory(db, tenant_id, sanctioned_raw: str, team: str = "") -> dict:
     # and the sharper risk — personal accounts on UNsanctioned tools.
     personal_actors = {r.actor for r in visible if r.account_type == "personal"}
     personal_on_unsanctioned = len([t for t in unsanctioned if t["personal_user_count"]])
+    saas_agents = _saas_agent_rows(db, tenant_id)
     return {
         "summary": {
             "tools": len(tool_list),
@@ -334,10 +335,141 @@ def build_inventory(db, tenant_id, sanctioned_raw: str, team: str = "") -> dict:
                           if (r.team or "Unassigned") != "Unassigned"}),
             "personal_account_users": len(personal_actors),
             "personal_on_unsanctioned_tools": personal_on_unsanctioned,
+            "saas_agents": len(saas_agents),
+            "risky_saas_agents": sum(1 for a in saas_agents if a["risky"]),
         },
         "tools": tool_list,
         "teams": team_list,
+        "saas_agents": saas_agents,
     }
+
+
+def _saas_agent_rows(db, tenant_id) -> list[dict]:
+    """Agents built in Copilot Studio and Agentforce. Not filtered by the team
+    selector: an agent isn't attributed to a department."""
+    rows = (db.query(SaasAgent).filter(SaasAgent.tenant_id == tenant_id)
+              .order_by(SaasAgent.risky.desc(), SaasAgent.name).all())
+    return [r.to_dict() for r in rows]
+
+
+def _trim_connections(raw) -> list[dict]:
+    out = []
+    for c in (raw or [])[:40]:
+        if not isinstance(c, dict):
+            continue
+        out.append({
+            "kind": str(c.get("kind") or "")[:32],
+            "name": str(c.get("name") or "")[:200],
+            "access": str(c.get("access") or "unknown")[:16],
+            "detail": str(c.get("detail") or "")[:200],
+        })
+    return out
+
+
+def _trim_permissions(raw) -> list[dict]:
+    out = []
+    for p in (raw or [])[:6]:
+        if not isinstance(p, dict):
+            continue
+        grants = [str(g)[:180] for g in (p.get("grants") or [])[:12] if g]
+        out.append({
+            "principal": str(p.get("principal") or "")[:320],
+            "source": str(p.get("source") or "")[:300],
+            "grants": grants,
+        })
+    return out
+
+
+def _agent_text(agent: dict) -> str:
+    """What the finding stores: the inventory facts, not a transcript of the agent."""
+    lines = [
+        f"platform: {agent.get('platform') or ''}",
+        f"name: {agent.get('name') or ''}",
+        f"owner: {agent.get('owner') or ''}",
+        f"audience: {agent.get('audience_label') or agent.get('audience') or ''}",
+        f"status: {agent.get('status') or ''}",
+        "connections:",
+    ]
+    for c in _trim_connections(agent.get("connections")):
+        lines.append(f"- {c['kind']} {c['name']} ({c['access']})")
+    lines.append("inherited permissions:")
+    for p in _trim_permissions(agent.get("permissions")):
+        lines.append(f"- {p['principal']}: {p['source']}")
+        for g in p["grants"]:
+            lines.append(f"  - {g}")
+    return "\n".join(lines)[:8000]
+
+
+def record_saas_agents(db, tenant_id, platform: str, agents: list[dict],
+                       environments: list[str]) -> dict:
+    """Replace `platform`'s inventory for the environments this sync read completely,
+    and run every agent through the findings path. An environment that failed or was
+    truncated is absent from `environments`, so its previous rows stay."""
+    from .detectors import AnalysisInput, Surface
+    from .detectors.saas_agent import agent_is_risky
+    from .service import run_analysis
+
+    now = _now()
+    env_set = {(e or "")[:255] for e in environments}
+    existing = {(r.environment, r.external_id): r
+                for r in db.query(SaasAgent).filter(
+                    SaasAgent.tenant_id == tenant_id, SaasAgent.platform == platform)}
+    seen: set[tuple[str, str]] = set()
+    findings = 0
+    risky = 0
+    for agent in agents:
+        env = (agent.get("environment") or "")[:255]
+        eid = (agent.get("external_id") or "")[:128]
+        if not eid or env not in env_set:
+            continue
+        seen.add((env, eid))
+        row = existing.get((env, eid))
+        if row is None:
+            row = SaasAgent(tenant_id=tenant_id, platform=platform[:32],
+                            environment=env, external_id=eid, first_seen=now)
+            db.add(row)
+            existing[(env, eid)] = row
+        row.name = (agent.get("name") or "")[:255]
+        row.owner = (agent.get("owner") or "")[:320]
+        row.audience = (agent.get("audience") or "")[:16]
+        row.audience_label = (agent.get("audience_label") or "")[:128]
+        row.authentication = (agent.get("authentication") or "")[:128]
+        row.status = (agent.get("status") or "")[:16]
+        row.connections = _trim_connections(agent.get("connections"))
+        row.permissions = _trim_permissions(agent.get("permissions"))
+        row.risky = bool(agent_is_risky(agent))
+        row.detail = (agent.get("detail") or "")[:512]
+        row.last_seen = now
+        if row.risky:
+            risky += 1
+        kept = dict(agent)
+        kept["connections"] = row.connections
+        kept["permissions"] = row.permissions
+        result = run_analysis(
+            AnalysisInput(
+                content=_agent_text(kept),
+                sender=(row.owner or "unknown")[:320],
+                channel=platform[:64],
+                subject=(row.name or "SaaS agent")[:200],
+                surface=Surface.SAAS_AGENT,
+                metadata={"saas_agent": {
+                    "platform": platform, "external_id": eid, "name": row.name,
+                    "owner": row.owner, "audience": row.audience, "status": row.status,
+                    "connections": row.connections, "permissions": row.permissions,
+                }},
+            ),
+            persist=True, db=db, tenant_id=tenant_id,
+            persist_benign=False, use_judge=False, agent=(row.name or "")[:128])
+        if result.get("finding_id") is not None:
+            findings += 1
+    removed = 0
+    for key, row in list(existing.items()):
+        if key[0] in env_set and key not in seen:
+            db.delete(row)
+            removed += 1
+    db.commit()
+    return {"agents": len(seen), "risky": risky, "findings": findings,
+            "removed": removed, "environments": len(env_set)}
 
 
 # --- browser extensions -------------------------------------------------------------------

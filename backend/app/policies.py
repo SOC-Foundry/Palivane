@@ -107,6 +107,11 @@ CATALOG: list[dict] = [
      "desc": "Flags when an AI agent calls a tool or MCP server outside its assigned role — "
              "monitor by default, enforce per role. Configured in Agents → Roles.",
      "group": "Access governance"},
+    {"key": "saas_agent_sharing", "label": "SaaS agent shared with a write connector",
+     "desc": "Flags a Copilot Studio or Agentforce agent that is shared with the whole org "
+             "(or, for Agentforce, outside it) and can write through a connector or action. "
+             "The agent inherits its maker's permissions. Discovery only.",
+     "group": "Access governance"},
 ]
 
 # The keys that ext_guard uses — ext_guard emits DEPENDENCY_RISK for IDE ext findings, so
@@ -187,6 +192,7 @@ FRAMEWORK_MAP: dict[str, dict[str, list[str]]] = {
     "ci_secrets_to_ai":  {_FW: ["LLM02", "LLM03"], _AG: ["ASI03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"]},
     "data_oversharing":  {_FW: ["LLM02", "LLM03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.14"]},
     "agent_authz":       {_FW: ["LLM03"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},
+    "saas_agent_sharing": {_FW: ["LLM03"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},
 }
 # Fail loudly if a check ever ships without a mapping — an unmapped check would silently
 # understate coverage in the compliance report.

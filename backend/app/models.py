@@ -961,6 +961,51 @@ class BrowserExtension(Base):
     last_seen = Column(DateTime, default=_utcnow, index=True)
 
 
+class SaasAgent(Base):
+    """One agent built inside a SaaS product (Copilot Studio, Agentforce).
+
+    A snapshot, replaced per environment on each successful sync. `owner` is the maker.
+    `connections` is what it reaches (connectors, actions, knowledge sources) and whether
+    each one reads or writes. `permissions` is the access it inherited from that maker
+    or, on Agentforce, from the user the agent runs as. `risky` is the same rule as the
+    saas_agent finding: shared with the org (or outside it) and able to write."""
+
+    __tablename__ = "saas_agents"
+    __table_args__ = (UniqueConstraint("tenant_id", "platform", "environment", "external_id",
+                                       name="uq_saas_agent_identity"),)
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), index=True, nullable=False)
+    platform = Column(String(32), default="", index=True)       # copilot_studio | agentforce
+    external_id = Column(String(128), default="")
+    name = Column(String(255), default="")
+    owner = Column(String(320), default="")                     # maker
+    audience = Column(String(16), default="")                   # org | external | group | readers | unknown
+    audience_label = Column(String(128), default="")
+    authentication = Column(String(128), default="")
+    environment = Column(String(255), default="")
+    status = Column(String(16), default="")                     # published | active | unpublished | inactive | unknown
+    connections = Column(JSON, nullable=True)
+    permissions = Column(JSON, nullable=True)
+    risky = Column(Boolean, default=False)
+    detail = Column(String(512), default="")
+    first_seen = Column(DateTime, default=_utcnow)
+    last_seen = Column(DateTime, default=_utcnow, index=True)
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id, "platform": self.platform, "external_id": self.external_id,
+            "name": self.name, "owner": self.owner or "",
+            "audience": self.audience or "", "audience_label": self.audience_label or "",
+            "authentication": self.authentication or "", "environment": self.environment or "",
+            "status": self.status or "", "connections": self.connections or [],
+            "permissions": self.permissions or [], "risky": bool(self.risky),
+            "detail": self.detail or "",
+            "first_seen": self.first_seen.isoformat() if self.first_seen else None,
+            "last_seen": self.last_seen.isoformat() if self.last_seen else None,
+        }
+
+
 class DeviceAsset(Base):
     """One AI asset present on one device — an MCP server, IDE or browser extension,
     installed coding agent, agent skill or plugin — as that device last reported it. The

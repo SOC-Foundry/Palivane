@@ -196,18 +196,21 @@ _MS_LOGIN_BASE = "https://login.microsoftonline.com"
 _MS_GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 
 
-def _microsoft_access_token(creds: dict) -> str:
-    """Client-credentials grant against the tenant's v2.0 token endpoint. Needs an app
-    registration with *application* Graph permissions Application.Read.All +
-    Directory.Read.All (admin-consented)."""
+def _microsoft_access_token(creds: dict, scope: str = "https://graph.microsoft.com/.default",
+                            what: str = "microsoft_365") -> str:
+    """Client-credentials grant against the tenant's v2.0 token endpoint.
+
+    The Microsoft 365 grant pull uses Graph (`Application.Read.All` + `Directory.Read.All`).
+    Copilot Studio uses the same app and a different resource: the Power Platform admin
+    API, then each Dataverse environment. `scope` is that resource's `/.default`."""
     tenant = (creds.get("tenant_id") or "").strip()
     client_id = (creds.get("client_id") or "").strip()
     secret = creds.get("client_secret") or ""
     if not tenant or not client_id or not secret:
-        raise ConnectorError("microsoft_365 needs tenant_id, client_id and client_secret")
+        raise ConnectorError(f"{what} needs tenant_id, client_id and client_secret")
     body = urllib.parse.urlencode({
         "grant_type": "client_credentials", "client_id": client_id,
-        "client_secret": secret, "scope": "https://graph.microsoft.com/.default",
+        "client_secret": secret, "scope": scope,
     }).encode()
     tok = _http_json(f"{_MS_LOGIN_BASE}/{urllib.parse.quote(tenant)}/oauth2/v2.0/token",
                      data=body,
@@ -2192,6 +2195,21 @@ def _github_validate(creds):
     validate_options(creds)
 
 
+def _scan_copilot_studio(db, connector, creds):
+    from .saas_agents import scan_copilot_studio
+    return scan_copilot_studio(db, connector, creds)
+
+
+def _scan_agentforce(db, connector, creds):
+    from .saas_agents import scan_agentforce
+    return scan_agentforce(db, connector, creds)
+
+
+def _fetch_chatgpt_enterprise(creds):
+    from .saas_agents import fetch_chatgpt_enterprise
+    return fetch_chatgpt_enterprise(creds)
+
+
 PLATFORMS: dict[str, dict] = {
     "github_secrets": {
         "label": "GitHub secret scanning",
@@ -2388,6 +2406,51 @@ PLATFORMS: dict[str, dict] = {
                  "user needs API Enabled + Manage Users to read the OauthToken sObject. "
                  "Salesforce does not expose per-token scopes, so scope-based risk "
                  "flagging is unavailable here.",
+    },
+    "copilot_studio": {
+        "label": "Microsoft Copilot Studio agents",
+        "scan": _scan_copilot_studio,
+        "credential_fields": ["tenant_id", "client_id", "client_secret", "environment_url"],
+        "setup": "Read-only inventory of agents built in Copilot Studio. Same Entra app "
+                 "shape as the Microsoft 365 connector (tenant_id, client_id, client_secret). "
+                 "No Graph permission is required. In each Power Platform environment, create "
+                 "an application user for this app and give it a security role with "
+                 "Organization-level Read on Bot (agent), Bot Component, Connection Reference "
+                 "and User. environment_url is optional: one or more Dataverse instance URLs "
+                 "(https://<org>.crm.dynamics.com), comma-separated. Leave it empty to list "
+                 "environments from the Power Platform admin API, which needs the app "
+                 "registered as a management application (tenant-wide, broader than the "
+                 "Dataverse role). Discovery only: GET calls, nothing is changed. An agent "
+                 "shared with anyone that has a write connector is raised as a finding. "
+                 "Built against the documented Dataverse and list-environments APIs and not "
+                 "yet run against a live tenant — see docs/saas-agents.md.",
+    },
+    "agentforce": {
+        "label": "Salesforce Agentforce agents",
+        "scan": _scan_agentforce,
+        "credential_fields": ["instance_url", "client_id", "client_secret"],
+        "setup": "Read-only inventory of Agentforce agents. Same connected app as the "
+                 "Salesforce grant connector (client-credentials flow; instance_url is the "
+                 "org's My Domain). The run-as user needs API Enabled and Read on "
+                 "BotDefinition, BotVersion, GenAiPlannerDefinition, GenAiPluginDefinition "
+                 "and GenAiFunctionDefinition, plus View Setup and Configuration to read "
+                 "the agent user's permission sets and object permissions. Queries only "
+                 "(API v64.0). An active agent shared with the org or outside it, with a "
+                 "write action, is raised as a finding. Built against the documented "
+                 "sObject reference and not yet run against a live org — see "
+                 "docs/saas-agents.md.",
+    },
+    "chatgpt_enterprise": {
+        "label": "ChatGPT Enterprise custom GPTs",
+        "fetch": _fetch_chatgpt_enterprise,
+        "credential_fields": [],
+        "manual_only": True,
+        "setup": "The published ChatGPT Admin API does not list custom GPTs (maker, "
+                 "actions, knowledge, sharing). Documented workspace routes cover members, "
+                 "usage limits, compliance logs and app settings, not a GPT inventory, so "
+                 "there is no live pull and no credential to store. Checked against the "
+                 "public Admin API reference on 2026-11-30; not validated against a live "
+                 "workspace. See docs/saas-agents.md.",
     },
     "salesforce_content": {
         "label": "Salesforce content scanning",

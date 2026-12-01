@@ -699,6 +699,7 @@ Different usage routes need different capture points — all feed the one engine
 | **Claude Code via OTEL** (prompts, tool calls) — for orgs running [claude-otel](https://github.com/SOC-Foundry/claude-otel) | `palivane-otel` file-tail **or** collector OTLP → `POST /v1/logs` → `ai_usage` + `mcp` ([`cli/`](cli/README.md)) | ✅ monitor-only (post-hoc) |
 | **Cursor** (AI IDE) | Egress proxy (codebase/telemetry) | ⚠️ chat endpoint pins certs — see [`proxy/README.md`](proxy/README.md) |
 | **Source code committed to a Git repo** | Pre-commit hook + GitHub Action → `/api/scan/code` | ✅ |
+| **Agents built in Copilot Studio or Agentforce** | Read-only admin API inventory (maker, connectors, inherited permissions). A published agent shared org-wide with a write connector is a finding. ChatGPT Enterprise custom GPTs have no documented inventory API. Not yet run against a live tenant — [`docs/saas-agents.md`](docs/saas-agents.md) | ✅ discovery only |
 
 The browser extension covers what's typed into a *browser*; the **egress proxy** covers
 everything else on a managed device — including the **Claude/ChatGPT desktop apps**,

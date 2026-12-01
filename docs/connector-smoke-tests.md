@@ -252,6 +252,22 @@ Use Settings & members → Connections and upload via `POST /api/discovery/oauth
 
 ---
 
+## Copilot Studio, Agentforce, ChatGPT Enterprise
+
+These are not grant fetchers, and they have not been run against a live tenant.
+`copilot_studio` and `agentforce` inventory agents inside a connector sync (they
+need the database). `chatgpt_enterprise` has no documented custom-GPT list, so
+there is nothing to call. The smoke prints that and exits `SMOKE: SKIP`. What
+each one reads, the extra admin permissions, and how to test it with mocked
+responses are in [SaaS-built agents](saas-agents.md).
+
+```bash
+backend/.venv/bin/python scripts/connector_smoke.py --platform copilot_studio
+backend/.venv/bin/python scripts/connector_smoke.py --platform chatgpt_enterprise
+```
+
+---
+
 ## After PASS: wire up scheduled pulls
 
 The smoke proves the credential + fetcher work; the backend then does the same pull on a

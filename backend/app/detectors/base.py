@@ -39,6 +39,7 @@ class Surface(str, Enum):
     AGENT_RULES = "agent_rules"  # Agent instruction files (CLAUDE.md/.cursorrules/skills) — hidden-instruction injection
     SESSION = "session"          # Correlated attack chains across an actor's recent activity
     DEVICE = "device"            # Device health — capture-plane collisions & coverage gaps
+    SAAS_AGENT = "saas_agent"    # SaaS-built agents (Copilot Studio, Agentforce) — inventory posture
 
 
 class Category(str, Enum):
