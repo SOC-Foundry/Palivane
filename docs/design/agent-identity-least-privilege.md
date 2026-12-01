@@ -156,3 +156,25 @@ already inspects**, reusing OIDC, the oversharing/need-to-know engine, the Polic
 override-resolution code, and the findings/audit/SIEM pipeline. The net new surface is small
 (agent identity + a role authz check); the leverage is large (closes the last Kirin gap and
 generalizes need-to-know from *responses* to *agent actions*).
+
+## 10. Toxic flow (capability, before the sequence)
+
+`session_correlation` scores a kill chain after the steps have happened. A toxic flow
+(Snyk's name; Noma's "toxic combination"; OWASP Agentic ASI02 and ASI03) is the capability
+those steps need, scored while nothing has gone wrong yet. An agent has one when its tools
+together provide all three of:
+
+1. a way to read untrusted content (a fetched page, a mailbox, a chat),
+2. access to private data (files, secrets, a database),
+3. an outbound channel (curl, a webhook, a message send).
+
+The inputs are observed tool calls and live passport scopes. A role allow-list is declared
+config and is not an input. An empty passport dimension allows everything; a bare `*` does
+not invent a tool catalog. A named shell with unrestricted commands is the exception: that
+one grant can do all three, and it is scored before any of those commands run.
+
+The finding (`check: toxic_flow`, surface `toxic_flow`) names the smallest passport change
+that drops one leg. Ties break toward the outbound channel, then untrusted content, then
+private data. An empty list allows everything, so the cut does not recommend leaving a
+dimension blank. Turning the check off under Policies stops new findings. The Agents page
+lists each open combination and the cut. `PALIVANE_TOXIC_FLOW=0` disables the scorer.

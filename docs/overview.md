@@ -72,7 +72,10 @@ secret and personal-data leaks are the one exception and still block.
 **Agents are covered across vendors.** Claude Code, Cursor, Codex, Gemini CLI, Copilot,
 browser AI and MCP land in one normalized **session timeline**, and a sequence that only
 looks dangerous together (read credentials, run a command, send data out) raises one
-escalated finding.
+escalated finding. Before that sequence runs, each agent is also scored for a toxic flow:
+its observed tools and enforced passport scopes together can read untrusted content, reach
+private data, and send data out. The finding names the smallest passport cut that breaks
+the combination.
 
 ---
 

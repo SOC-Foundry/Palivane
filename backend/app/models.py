@@ -1019,6 +1019,9 @@ class Agent(Base):
     active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=_utcnow)
     last_seen = Column(DateTime, nullable=True)
+    # Observed tool calls for toxic-flow scoring (app/toxic_flow.py): a capped list of
+    # {server, tool, heads, sensitive, n, at}. Heads are command names, never arguments.
+    tool_uses = Column(JSON, nullable=True)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "kind": self.kind, "role": self.role or "",

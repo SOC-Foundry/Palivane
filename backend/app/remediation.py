@@ -51,6 +51,9 @@ def remediation_for(signals: list[dict]) -> list[str]:
             steps.append("Pin the MCP server package to an exact version so you don't run whatever the registry serves.")
         if not steps or steps[-1].startswith("Pin") is False and "osv" not in ev and "unpinned" not in ev:
             steps.append("Remove or replace the risky dependency; prefer registry sources and pinned versions.")
+    if "toxic_flow" in cats or any(s.get("check") == "toxic_flow" for s in (signals or [])):
+        steps.append("Narrow this agent's passport so one of the three is gone — untrusted content, "
+                     "private data, or an outbound channel. The finding names the smallest scope cut.")
     if "data_oversharing" in cats:
         steps.append("Restrict the source data's permissions at the origin so the LLM can't return it to unauthorized users; verify the need-to-know rule.")
     if "ci_workflow_risk" in cats:

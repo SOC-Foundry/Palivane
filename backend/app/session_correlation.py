@@ -86,7 +86,7 @@ _SIGNAL_STAGE = {
 _AGENT_SURFACES = {"mcp", "agent_tools", "a2a"}
 
 # Categories that never contribute to a chain (authorship noise, and correlation's own output).
-_IGNORED = {"ai_generated", "session_correlation"}
+_IGNORED = {"ai_generated", "session_correlation", "toxic_flow"}
 
 
 # Below this strength (weight x confidence) a signal is a HINT, not an event, and cannot be a

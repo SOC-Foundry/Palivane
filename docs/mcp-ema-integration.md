@@ -94,7 +94,9 @@ Palivane is the decision + enforcement point for *actions*, and the audit plane 
 - **Cisco/Astrix** is inventory/posture over non-human identities, governs the credential
   sprawl EMA doesn't reach; not an inline enforcer.
 - **Noma** competes on agent-governance breadth (discovery, posture, runtime guardrails),
-  not on standards-native EMA positioning.
+  not on standards-native EMA positioning. Its toxic combinations — an agent that can read
+  untrusted content, reach private data, and send data out — are scored per agent in
+  `app/toxic_flow.py` from observed tool use and enforced passport scopes.
 - **Teleport** has the same PEP-shaped instinct anchored in infra access (short-lived
   certs); lane-adjacent rather than head-on.
 
