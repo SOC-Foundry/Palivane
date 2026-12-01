@@ -1,8 +1,9 @@
 """saas_agents: agents employees build in Copilot Studio and Agentforce
 
 One row per (tenant, platform, environment, external id), replaced when a sync reads
-that environment completely. Tenant-scoped, so it gets the same RLS policy as every
-other tenant table (copied from 5e0c77f236ab).
+that environment completely. Tenant-scoped, so it gets the fail-closed RLS policy
+from c8f1a3e5b7d9 (copied from 62b62c30efd5): a bound tenant sees its rows, an
+explicit app.cross_tenant='on' sees all, and an unbound session sees nothing.
 
 Revision ID: c4e8a1b7d2f6
 Revises: 62b62c30efd5
@@ -17,10 +18,12 @@ branch_labels = None
 depends_on = None
 
 _PREDICATE = (
-    "current_setting('app.tenant_id', true) IS NULL "
-    "OR current_setting('app.tenant_id', true) = '' "
-    "OR tenant_id IS NULL "
-    "OR tenant_id::text = current_setting('app.tenant_id', true)"
+    "current_setting('app.cross_tenant', true) = 'on' "
+    "OR ("
+    " COALESCE(current_setting('app.tenant_id', true), '') <> '' "
+    " AND (tenant_id IS NULL "
+    " OR tenant_id::text = current_setting('app.tenant_id', true))"
+    ")"
 )
 
 
