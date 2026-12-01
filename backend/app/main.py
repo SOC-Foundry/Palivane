@@ -44,12 +44,13 @@ from .gateway import gemini_router, gemini_v1_router, router as gateway_router
 from .database import Base, engine as db_engine, get_db
 from .detectors import AnalysisInput, Category, Signal, Surface
 from . import crypto
+from .logscrub import install as _install_log_scrub
 from .engine import engine
 from .models import (Agent, AgentRole, CorpusSample, Finding, PolicyOverride, SaasConnector,
                      Tenant, User)
 from .schemas import ExposureStatusIn, SecretRotatedIn
 from .schemas import (
-    A2AIngest, CommitAttestIn, ReplayIn, PassportIn,
+    A2AIngest, CommitAttestIn, ReplayIn, PassportIn, GithubCredentialIn,
     AIUsageIngest,
     AIAttachmentIngest,
     ContainmentCreate,
@@ -89,6 +90,8 @@ from .schemas import (
 from .security import using_insecure_key
 from .service import run_analysis
 from .remediation import remediation_for
+
+_install_log_scrub()
 
 # SQLite (local dev) auto-creates its schema; Postgres is managed by Alembic
 # migrations (run via the container entrypoint / `alembic upgrade head`).
@@ -5926,6 +5929,33 @@ def revoke_passport(passport_id: int, current: User = Depends(require_admin), db
     audit_log.record(db, current.tenant_id, current.email, "passport.revoke", target=row.agent_name,
                      detail={"passport_id": row.id})
     return row.to_dict()
+
+
+@app.post("/api/credentials/github")
+def exchange_github_credential(body: GithubCredentialIn, authorization: str = Header(default=""),
+                               x_palivane_token: str = Header(default=""),
+                               db: Session = Depends(get_db)):
+    """Exchange the caller's passport for a GitHub installation token. The token is
+    returned once. Both the deployment flag and the org setting have to be on."""
+    from . import broker
+    presented = broker.present_token(authorization, x_palivane_token)
+    return broker.exchange_github(db, presented, body.repositories, body.permissions)
+
+
+@app.get("/api/credentials")
+def list_credentials(all: bool = False, current: User = Depends(require_admin),
+                     db: Session = Depends(get_db)):
+    """Brokered credentials for this org. The token is never included."""
+    from . import broker
+    return {"credentials": broker.listing(db, current.tenant_id, include_ended=all)}
+
+
+@app.post("/api/credentials/{credential_id}/revoke")
+def revoke_credential(credential_id: int, current: User = Depends(require_admin),
+                      db: Session = Depends(get_db)):
+    """Revoke one brokered credential at the upstream and wipe the stored copy."""
+    from . import broker
+    return broker.revoke(db, current.tenant_id, credential_id, current.email).to_dict()
 
 
 @app.get("/api/passports/verify")

@@ -112,6 +112,10 @@ class Settings:
     # trust policy (and is otherwise arbitrary).
     aws_wif_role_arn: str = _env("PALIVANE_AWS_WIF_ROLE_ARN", "").strip()
     aws_wif_audience: str = _env("PALIVANE_AWS_WIF_AUDIENCE", "palivane-aws-delivery").strip()
+    # Credential brokering (app/broker.py). Off unless an operator sets this AND the
+    # org opts in (tenants.credential_broker). Minting an upstream token is not
+    # something a deploy should turn on by itself.
+    credential_broker_enabled: bool = _env("PALIVANE_CREDENTIAL_BROKER", "").lower() in ("1", "true", "yes")
     # The published "Palivane" Slack app (operator registers ONE app at api.slack.com):
     # client id/secret drive the per-tenant "Add to Slack" OAuth install flow, which
     # stores each workspace's bot token as a slack_messages connector. Empty = the

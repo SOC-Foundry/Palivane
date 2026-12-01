@@ -571,6 +571,14 @@ class TenantUpdate(BaseModel):
     agent_oidc_audience: str | None = None        # expected audience (validated if set)
     agent_attestation_enforce: bool | None = None  # block tool calls not OIDC-attested
     analyst_enabled: bool | None = None            # opt-in for the read-only AI analyst
+    # Credential brokering (app/broker.py). Off until set. The private key is write-only
+    # and sealed; "" clears it. Saving a key, app, installation, or org revokes
+    # outstanding brokered credentials.
+    credential_broker: bool | None = None
+    github_app_id: str | None = Field(None, max_length=20)
+    github_installation_id: str | None = Field(None, max_length=20)
+    github_org: str | None = Field(None, max_length=128)
+    github_app_key: str | None = Field(None, max_length=8192)
 
 
 class TenantDelete(BaseModel):
@@ -741,7 +749,16 @@ class PassportIn(BaseModel):
     tools: list[str] = Field(default_factory=list)
     commands: list[str] = Field(default_factory=list)
     providers: list[str] = Field(default_factory=list)
+    # Optional GitHub ceiling for credential brokering. Exact owner/name repos and a
+    # permission map; absent means this passport cannot be exchanged for a GitHub token.
+    github: dict | None = None
     note: str = Field("", max_length=200)
+
+
+class GithubCredentialIn(BaseModel):
+    """Exchange a passport for a GitHub installation token (app/broker.py)."""
+    repositories: list[str] = Field(min_length=1, max_length=50)
+    permissions: dict[str, str] = Field(min_length=1, max_length=40)
 
 
 class ReplayIn(BaseModel):

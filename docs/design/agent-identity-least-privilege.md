@@ -11,6 +11,9 @@
 > - **Phase 2**, shell `allow_commands`, `data_scopes` (wired to detection), per-agent deny. ✅
 > - **Phase 3**, OAuth/workload identity: agents authenticate with an OIDC JWT validated
 >   against the tenant's JWKS, mapped to an agent by `sub`/`client_id`. ✅ (SPIFFE/mTLS: future.)
+> - **Phase 4**, credential brokering: exchange a passport for a short-lived upstream
+>   credential. GitHub App installation tokens shipped, off by default.
+>   See [credential-brokering.md](../credential-brokering.md). AWS and further providers later.
 >
 > The sections below are the original design; the shipped implementation follows it closely.
 

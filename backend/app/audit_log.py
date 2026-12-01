@@ -20,7 +20,9 @@ from .models import AuditLog
 
 # Settings that ARE credentials: recorded as "(set)" / "(cleared)", never by value.
 SECRET_FIELDS = frozenset({"siem_token", "siem_s3_secret", "siem_s3_key_id",
-                           "inference_hook_secret", "password", "client_secret"})
+                           "inference_hook_secret", "password", "client_secret",
+                           "github_app_key", "private_key", "access_token",
+                           "installation_token"})
 # URLs that can CARRY a credential (a Slack/Teams webhook URL is its own secret; a SIEM URL
 # can hold a token in its path or query): recorded as their host only.
 URL_FIELDS = frozenset({"alert_webhook", "siem_url"})
