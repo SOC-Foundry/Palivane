@@ -15,11 +15,16 @@ down_revision = "62b62c30efd5"
 branch_labels = None
 depends_on = None
 
+# Fail closed, as c8f1a3e5b7d9 made every tenant policy (copied, so a later edit of that
+# file cannot change this migration). A bound tenant sees its rows and the NULL-tenant
+# globals; app.cross_tenant='on' sees all; an unbound session sees nothing.
 _PREDICATE = (
-    "current_setting('app.tenant_id', true) IS NULL "
-    "OR current_setting('app.tenant_id', true) = '' "
-    "OR tenant_id IS NULL "
-    "OR tenant_id::text = current_setting('app.tenant_id', true)"
+    "current_setting('app.cross_tenant', true) = 'on' "
+    "OR ("
+    " COALESCE(current_setting('app.tenant_id', true), '') <> '' "
+    " AND (tenant_id IS NULL "
+    " OR tenant_id::text = current_setting('app.tenant_id', true))"
+    ")"
 )
 
 
