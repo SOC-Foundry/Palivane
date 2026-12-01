@@ -103,10 +103,11 @@ Palivane is the decision + enforcement point for *actions*, and the audit plane 
 Where a tenant's IdP governs MCP server access via EMA, the IdP is the **primary gate for
 connections**: it decides at issuance which user/client may reach which server, and servers
 it denies never produce traffic. A Palivane role's `allow_servers` is then a **tightening
-overlay**, it can further narrow (deny) what the IdP allowed, but can never widen it,
-because nothing in Palivane mints credentials or opens connections. That deny-only property
-holds by construction in `backend/app/authz.py` (an allow verdict there grants nothing the
-IdP didn't already grant) and must be preserved. For non-EMA tenants and non-EMA servers,
+overlay**, it can further narrow (deny) what the IdP allowed, but can never widen it.
+`authz.py` does not mint an MCP access token or open a connection: an allow there grants
+nothing the IdP didn't already grant, and that deny-only property must be preserved.
+(Opt-in [credential brokering](credential-brokering.md) mints a *new* upstream credential
+from a passport. It does not forward anyone's token, and it does not widen `allow_servers`.) For non-EMA tenants and non-EMA servers,
 fleets stay mixed for years, `allow_servers` remains the primary connection-policy gate,
 with identical behavior. Per-*action* authorization (tool globs, shell-command allowlists,
 data scopes, decided per call against request content) is Palivane's in both worlds; EMA

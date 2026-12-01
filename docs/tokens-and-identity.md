@@ -192,3 +192,14 @@ one, attribution falls back to the device string (`whoami@hostname`), which won'
 
 The only place individual tokens genuinely buy you something is the gateway, and even
 there it's an attribution choice, not a hard requirement.
+
+---
+
+## Agent passports and brokered credentials
+
+A capability passport (`app/passports.py`) is a short-lived signed scope for one agent.
+Credential brokering (`app/broker.py`) can exchange that passport for a GitHub App
+installation token limited to the passport's repositories and permissions, so the agent
+does not carry a person's long-lived key. It is off unless the deployment sets
+`PALIVANE_CREDENTIAL_BROKER` and an admin opts the org in. Design, security properties,
+and how to test it: [credential-brokering.md](./credential-brokering.md).

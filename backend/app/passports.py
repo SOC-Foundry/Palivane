@@ -10,6 +10,10 @@ and the finding says so. Revoking the passport, or disabling the agent, ends it 
 
 Least privilege enforced at the resource, not hoped for at the prompt. Once an org's
 tools check passports, switching vendors means re-issuing trust for every agent.
+
+A passport can also name a GitHub ceiling (`scope.github`: exact repos and permissions).
+Exchanging that for a short-lived installation token is app/broker.py, not this module.
+Revoking the passport revokes those credentials too.
 """
 from __future__ import annotations
 
@@ -50,7 +54,11 @@ def issue(db: Session, tenant_id: int, agent: Agent, scope: dict, ttl_minutes: i
           note: str = "") -> tuple[str, Passport]:
     from .security import create_token
     ttl = max(1, min(int(ttl_minutes or 60), MAX_TTL_MIN))
-    sc = clean_scope(scope)
+    raw = scope or {}
+    sc = clean_scope(raw)
+    if raw.get("github"):
+        from .broker import normalize_github_scope
+        sc["github"] = normalize_github_scope(raw["github"])
     jti = secrets.token_hex(12)
     now = _now()
     row = Passport(tenant_id=tenant_id, agent_id=agent.id, agent_name=agent.name, jti=jti, scope=sc,
@@ -154,6 +162,10 @@ def revoke(db: Session, tenant_id: int, passport_id: int, by: str) -> Passport:
         row.revoked_at = _now()
         row.revoked_by = (by or "")[:320]
         db.commit()
+    # Outstanding upstream credentials die with the passport. A GitHub failure is
+    # recorded on the credential and does not undo the revoke above.
+    from . import broker
+    broker.revoke_for_passport(db, tenant_id, row.id, by)
     return row
 
 

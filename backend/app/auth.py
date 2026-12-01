@@ -1418,11 +1418,16 @@ def update_agent(agent_id: int, body: AgentUpdate, current: User = Depends(requi
         agent.rate_limit = body.rate_limit
     if body.block_severity is not None:
         agent.block_severity = body.block_severity
+    turned_off = False
     if body.active is not None and body.active != bool(agent.active):
+        turned_off = body.active is False
         agent.active = body.active
         audit_log.record(db, current.tenant_id, current.email,
                          "agent.enable" if body.active else "agent.disable", target=agent.name)
     db.commit()
+    if turned_off:
+        from . import broker
+        broker.revoke_for_agent(db, current.tenant_id, agent.id, current.email)
     return agent.to_dict()
 
 
@@ -2123,8 +2128,20 @@ def update_tenant(body: TenantUpdate, current: User = Depends(require_admin),
                     status_code=400,
                     detail=f"invalid or unsafe regex in custom_pii_patterns: {line[:60]}")
         tenant.custom_pii_patterns = body.custom_pii_patterns.strip()
+    broker_invalidate = False
+    if any(getattr(body, name) is not None for name in (
+            "credential_broker", "github_app_id", "github_installation_id",
+            "github_org", "github_app_key")):
+        from . import broker
+        broker_invalidate = broker.apply_org_settings(
+            tenant, db, enabled=body.credential_broker, app_id=body.github_app_id,
+            installation_id=body.github_installation_id, org=body.github_org,
+            private_key=body.github_app_key)
     db.commit()
     db.refresh(tenant)
+    if broker_invalidate:
+        from . import broker
+        broker.revoke_outstanding(db, current.tenant_id, current.email)
     # Unknown keys are accepted by the schema but never written. Report them rather than
     # dropping them in silence: a misspelled setting used to return 200 having changed
     # nothing, so the caller believed it applied — the same lookup-miss-as-success shape

@@ -234,6 +234,14 @@ class Tenant(Base):
     # redacted context out, so it stays off until an admin turns it on. It also needs a BYOK
     # judge key — the analyst has no operator-provider fallback (service.resolve_analyst_backends).
     analyst_enabled = Column(Boolean, default=False, nullable=False)
+    # Credential brokering (app/broker.py). Off until an admin opts in, and still inert
+    # unless PALIVANE_CREDENTIAL_BROKER is set on the deployment. The GitHub App private
+    # key is sealed and write-only; the id, installation and org are not secrets.
+    credential_broker = Column(Boolean, nullable=False, default=False)
+    github_app_id = Column(String(20), default="")
+    github_installation_id = Column(String(20), default="")
+    github_org = Column(String(128), default="")
+    github_app_key = Column(Text, default="")
     # Data-processing agreement acceptance (compliance record; history in the audit log).
     dpa_version = Column(String(32), default="")
     dpa_accepted_at = Column(DateTime, nullable=True)
@@ -365,6 +373,14 @@ class Tenant(Base):
                 "agent_oidc_audience": self.agent_oidc_audience or "",
                 "agent_attestation_enforce": bool(self.agent_attestation_enforce),
                 "analyst_enabled": bool(self.analyst_enabled),
+                "credential_broker": bool(self.credential_broker),
+                # Whether this deployment will mint at all. The org flag above is the
+                # other half; both are off by default.
+                "credential_broker_enabled": bool(_settings.credential_broker_enabled),
+                "github_app_id": self.github_app_id or "",
+                "github_installation_id": self.github_installation_id or "",
+                "github_org": self.github_org or "",
+                "github_app_key_set": bool((self.github_app_key or "").strip()),
                 "dpa_version": self.dpa_version or "",
                 "dpa_accepted_at": self.dpa_accepted_at.isoformat() if self.dpa_accepted_at else None,
                 "dpa_accepted_by": self.dpa_accepted_by or ""}
@@ -1845,6 +1861,42 @@ class Passport(Base):
                 "note": self.note or "", "issued_by": self.issued_by or "", "issued_at": iso(self.issued_at),
                 "expires_at": iso(self.expires_at), "revoked_at": iso(self.revoked_at), "revoked_by": self.revoked_by or "",
                 "uses": self.uses or 0, "last_used_at": iso(self.last_used_at), "live": live}
+
+
+class BrokeredCredential(Base):
+    """A short-lived upstream credential minted from a passport (app/broker.py).
+
+    The token itself is sealed and wiped on revoke. This row is the audit anchor and
+    the handle an admin revokes; `to_dict` never includes the token or its hash.
+    """
+
+    __tablename__ = "brokered_credentials"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), index=True, nullable=False)
+    passport_id = Column(Integer, nullable=False, index=True)
+    agent_id = Column(Integer, nullable=False, index=True)
+    agent_name = Column(String(128), default="")
+    provider = Column(String(16), default="github")
+    repositories = Column(JSON, nullable=True)
+    permissions = Column(JSON, nullable=True)
+    token_sealed = Column(Text, default="")
+    token_fp = Column(String(64), default="")
+    issued_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True, index=True)
+    revoked_at = Column(DateTime, nullable=True)
+    revoked_by = Column(String(320), default="")
+    revoke_error = Column(String(200), default="")
+
+    def to_dict(self, now=None) -> dict:
+        iso = lambda d: d.isoformat() if d else None
+        live = self.revoked_at is None and (self.expires_at is None or now is None or self.expires_at > now)
+        return {"id": self.id, "provider": self.provider or "github", "passport_id": self.passport_id,
+                "agent_id": self.agent_id, "agent": self.agent_name or "",
+                "repositories": self.repositories or [], "permissions": self.permissions or {},
+                "issued_at": iso(self.issued_at), "expires_at": iso(self.expires_at),
+                "revoked_at": iso(self.revoked_at), "revoked_by": self.revoked_by or "",
+                "revoke_error": self.revoke_error or "", "live": live}
 
 
 class DeliveryOutbox(Base):
