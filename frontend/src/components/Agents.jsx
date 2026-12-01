@@ -52,6 +52,7 @@ export default function Agents({ tenant, onTenant }) {
   const [agents, setAgents] = useState(null);
   const [roles, setRoles] = useState([]);
   const [graph, setGraph] = useState(null);   // A2A call-graph (flagged agent-to-agent hops)
+  const [flows, setFlows] = useState(null);   // toxic-flow score per agent
   const [draft, setDraft] = useState({ name: "", kind: "service", oidc_subject: "" });
   const [oidc, setOidc] = useState({
     agent_oidc_issuer: tenant?.agent_oidc_issuer || "",
@@ -65,9 +66,10 @@ export default function Agents({ tenant, onTenant }) {
 
   const load = useCallback(async () => {
     try {
-      const [a, r, g] = await Promise.all([
-        api.agents(), api.agentRoles(), api.a2aGraph().catch(() => null)]);
-      setAgents(a.agents); setRoles(r.roles); setGraph(g);
+      const [a, r, g, tf] = await Promise.all([
+        api.agents(), api.agentRoles(), api.a2aGraph().catch(() => null),
+        api.toxicFlows().catch(() => null)]);
+      setAgents(a.agents); setRoles(r.roles); setGraph(g); setFlows(tf);
     } catch (e) { setErr(String(e.message || e).replace(/^\d+:\s*/, "")); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -205,6 +207,46 @@ export default function Agents({ tenant, onTenant }) {
         </div>
       )}
 
+      {flows && flows.enabled && (
+        <div className="panel settings-card">
+          <h2>Toxic flows <span className="count-pill">{flows.flows.length}</span></h2>
+          <p className="page-sub">An agent whose tools can read untrusted content, reach private data,
+             and send data out. Scored from the tools it has used and the passport scopes enforced
+             on it, before that sequence runs. The cut is the smallest passport change that removes
+             one of the three.</p>
+          {flows.flows.length === 0 ? (
+            <p className="muted">No agent currently has all three.</p>
+          ) : (
+            <div className="table-scroll always">
+              <table className="data-table">
+                <thead><tr><th>Agent</th><th>Severity</th><th>Untrusted content</th><th>Private data</th><th>Outbound</th><th>Smallest cut</th><th></th></tr></thead>
+                <tbody>
+                  {flows.flows.map((f) => (
+                    <tr key={f.agent_id}>
+                      <td><strong>{f.agent}</strong></td>
+                      <td><span className={`badge sev-${f.severity}`}>{f.severity}</span></td>
+                      <td className="muted" style={{ fontSize: 12 }}>{(f.legs.untrusted || []).join("; ")}</td>
+                      <td className="muted" style={{ fontSize: 12 }}>{(f.legs.private || []).join("; ")}</td>
+                      <td className="muted" style={{ fontSize: 12 }}>{(f.legs.exfil || []).join("; ")}</td>
+                      <td style={{ fontSize: 12 }}>{f.cut.summary}</td>
+                      <td className="nowrap">
+                        {f.finding_id && <a className="link-btn" href={`/app/findings/${f.finding_id}`}>#{f.finding_id}</a>}
+                        {f.finding_status === "dismissed" && <span className="muted"> dismissed</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+      {flows && !flows.enabled && flows.reason === "policy" && (
+        <div className="panel settings-card">
+          <h2>Toxic flows</h2>
+          <p className="muted">This check is off. Turn on “Toxic tool combination” under Policies to record it in Findings.</p>
+        </div>
+      )}
 
       {token && (
         <div className="panel settings-card" style={{ borderColor: "rgba(124,108,255,.5)" }}>

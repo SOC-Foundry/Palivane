@@ -140,6 +140,10 @@ class Settings:
     # single event trips. On by default; window is how far back to look (minutes).
     session_correlation: bool = _env("PALIVANE_SESSION_CORRELATION", "true").lower() in ("1", "true", "yes")
     session_window_min: int = int(_env("PALIVANE_SESSION_WINDOW_MIN", "30"))
+    # Toxic flow: before an attack runs, score whether an agent's observed tools and
+    # enforced passport scopes together can read untrusted content, reach private data,
+    # and send data out. On by default; tests turn it off (it writes a finding).
+    toxic_flow: bool = _env("PALIVANE_TOXIC_FLOW", "true").lower() in ("1", "true", "yes")
     # How recently a local hook must have reported before the egress proxy will defer prompt
     # capture to it. Deliberately short: deference is only safe while the hook is DEMONSTRABLY
     # alive, because "a hook is installed" is a signal the person being watched can remove.

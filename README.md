@@ -193,7 +193,9 @@ overrides — changes apply immediately to new scans:
 
 **Govern your AI agents**: give each a verifiable identity (Palivane `ag_` token or an
 OIDC/workload JWT) and a least-privilege role that limits its tools, servers, commands, and
-data scopes — monitor or enforce:
+data scopes — monitor or enforce. A toxic-flow score flags an agent whose tools can read
+untrusted content, reach private data, and send data out, and names the smallest passport
+cut that breaks that combination:
 
 ![Agents — identity & least-privilege](assets/agents.png)
 

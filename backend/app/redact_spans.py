@@ -40,7 +40,7 @@ REDACTABLE_CATEGORIES = frozenset({"secret_leak", "pii_exposure", "phi_exposure"
 # complete. Removing values from the text changes nothing about any of them.
 _NEVER = frozenset({"dangerous_command", "unsafe_autonomy", "agent_authz", "tool_poisoning",
                     "mcp_untrusted_server", "mcp_integrity", "mcp_reputation",
-                    "sensitive_resource_access", "session_correlation", "posture_gap",
+                    "sensitive_resource_access", "session_correlation", "toxic_flow", "posture_gap",
                     "data_oversharing", "credential_at_rest", "dependency_risk",
                     "ci_workflow_risk"})
 # Everything else that may sit beside a secret or PII (an unsanctioned destination,

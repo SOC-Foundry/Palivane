@@ -107,6 +107,11 @@ CATALOG: list[dict] = [
      "desc": "Flags when an AI agent calls a tool or MCP server outside its assigned role — "
              "monitor by default, enforce per role. Configured in Agents → Roles.",
      "group": "Access governance"},
+    {"key": "toxic_flow", "label": "Toxic tool combination",
+     "desc": "An agent's tools together can read untrusted content, reach private data, and "
+             "send data out (Snyk toxic flow, Noma toxic combination). Scored from tools it "
+             "has used and from the passport scopes enforced on it, before that sequence runs.",
+     "group": "Access governance"},
 ]
 
 # The keys that ext_guard uses — ext_guard emits DEPENDENCY_RISK for IDE ext findings, so
@@ -187,6 +192,8 @@ FRAMEWORK_MAP: dict[str, dict[str, list[str]]] = {
     "ci_secrets_to_ai":  {_FW: ["LLM02", "LLM03"], _AG: ["ASI03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.15"]},
     "data_oversharing":  {_FW: ["LLM02", "LLM03"], _NI: ["MANAGE"], _EU: ["Art.10", "Art.14"]},
     "agent_authz":       {_FW: ["LLM03"], _AG: ["ASI03"], _NI: ["GOVERN", "MANAGE"], _EU: ["Art.14"]},
+    "toxic_flow":        {_FW: ["LLM03"], _AG: ["ASI02", "ASI03"], _NI: ["MAP", "MANAGE"],
+                          _EU: ["Art.14", "Art.15"]},
 }
 # Fail loudly if a check ever ships without a mapping — an unmapped check would silently
 # understate coverage in the compliance report.

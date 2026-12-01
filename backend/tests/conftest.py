@@ -31,6 +31,10 @@ def _isolate_palivane_state(tmp_path, monkeypatch):
     # explicitly with their own monkeypatch.
     from app.config import settings as _settings
     monkeypatch.setattr(_settings, "session_correlation", False)
+    # Toxic-flow scoring writes a per-agent finding from passport scope and observed
+    # tool use. Off in the suite so unrelated ingest tests keep a per-event baseline;
+    # test_toxic_flow.py turns it on.
+    monkeypatch.setattr(_settings, "toxic_flow", False)
     # The suite runs on SQLite with signup on and no PALIVANE_SECRET_KEY: the local-dev
     # shape that main.lifespan refuses unless it is opted into. Tests that enter the
     # lifespan (`with TestClient(app)`) need the opt-in; the boot-gate tests clear it.

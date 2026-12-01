@@ -2918,6 +2918,14 @@ def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
                                                         "detail": passport_reason, "weight": 0.9, "confidence": 0.95,
                                                         "detector": "passport", "evidence": f"passport #{pp['id']}", "check": "passport"}]
                                                        if passport_denied else [])
+    if agent and tenant_id is not None:
+        try:
+            from . import toxic_flow
+            toxic_flow.observe(db, tenant_id, agent, body.server or "", body.tool or "",
+                               body.shell_command or "", body.args_text or "", body.resource or "",
+                               method=body.method or "")
+        except Exception:
+            pass
     return {
         "action": action,
         "risk_score": result["risk_score"],
@@ -4718,6 +4726,14 @@ def a2a_call_graph(current: User = Depends(require_analyst), db: Session = Depen
     return agent_graph.a2a_graph(db, current.tenant_id, days=days)
 
 
+@app.get("/api/agents/toxic-flows")
+def agent_toxic_flows(current: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Per-agent toxic flow: untrusted content, private data, and an outbound channel,
+    scored from observed tool use and enforced passport scopes. Records the finding."""
+    from . import toxic_flow
+    return toxic_flow.listing(db, current.tenant_id)
+
+
 @app.get("/api/audit/export")
 def audit_export(current: _ExportPrincipal = Depends(require_export_auth),
                  db: Session = Depends(get_db),
@@ -5910,6 +5926,11 @@ def issue_passport(agent_id: int, body: PassportIn, current: User = Depends(requ
                                  body.ttl_minutes, current.email, body.note)
     audit_log.record(db, current.tenant_id, current.email, "passport.issue", target=agent.name,
                      detail={"passport_id": row.id, "ttl_minutes": body.ttl_minutes, "scope": row.scope})
+    try:
+        from . import toxic_flow
+        toxic_flow.sync_agent(db, current.tenant_id, agent.name, alert=True)
+    except Exception:
+        pass
     return {"token": token, "passport": row.to_dict(), "expires_in": body.ttl_minutes * 60}
 
 
@@ -5925,6 +5946,11 @@ def revoke_passport(passport_id: int, current: User = Depends(require_admin), db
     row = passports.revoke(db, current.tenant_id, passport_id, current.email)
     audit_log.record(db, current.tenant_id, current.email, "passport.revoke", target=row.agent_name,
                      detail={"passport_id": row.id})
+    try:
+        from . import toxic_flow
+        toxic_flow.sync_agent(db, current.tenant_id, row.agent_name, alert=True)
+    except Exception:
+        pass
     return row.to_dict()
 
 
