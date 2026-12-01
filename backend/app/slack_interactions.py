@@ -94,6 +94,11 @@ def _updated_blocks(blocks: list[dict], action: str, line: str) -> list[dict]:
 
 def handle_click(payload: dict, db_factory=None) -> None:
     """One button click, start to finish. Never raises. `db_factory` defaults to SessionLocal."""
+    act = (payload.get("actions") or [{}])[0]
+    if (act.get("action_id") or "").split(":", 1)[0] == "palivane_approval":
+        from . import approvals
+        approvals.handle_slack_click(payload, db_factory)
+        return
     from . import audit_log, review
     from . import saas_connectors as sc
     from . import slack_remediation as sr

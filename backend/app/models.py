@@ -176,6 +176,10 @@ class Tenant(Base):
     # that lands in the warn band is put to the developer for approval rather than running
     # silently. Never softens a block, and only reaches an actor who is in enforce.
     ask_on_warn = Column(Boolean, nullable=True, default=None)
+    # Human approval for high-impact agent actions (app/approvals.py). Null = no rules,
+    # so nothing is held. Shape: {timeout_seconds, timeout_action, grant_seconds,
+    # internal_domains, rules: [{id, kind, tools, commands, approver}]}.
+    approval_policy = Column(JSON, nullable=True)
     # SCIM 2.0 provisioning: SHA-256 of the org's bearer token (plaintext shown once at
     # mint; minting again rotates). Empty = SCIM is off for the org.
     scim_token_hash = Column(String(64), default="")
@@ -346,6 +350,7 @@ class Tenant(Base):
                 "redact_mode": self.redact_mode,
                 "self_justify": self.self_justify,
                 "ask_on_warn": self.ask_on_warn,
+                "approval_policy": self.approval_policy if isinstance(self.approval_policy, dict) else None,
                 "scim_enabled": bool(self.scim_token_hash),
                 "sso_required": bool(self.sso_required),
                 "share_signatures": bool(self.share_signatures),
@@ -1845,6 +1850,46 @@ class Passport(Base):
                 "note": self.note or "", "issued_by": self.issued_by or "", "issued_at": iso(self.issued_at),
                 "expires_at": iso(self.expires_at), "revoked_at": iso(self.revoked_at), "revoked_by": self.revoked_by or "",
                 "uses": self.uses or 0, "last_used_at": iso(self.last_used_at), "live": live}
+
+
+class ActionApproval(Base):
+    """One human decision on a high-impact agent action (app/approvals.py).
+
+    A live row occupies `dedupe_key` = its fingerprint, so a retry of the same call finds
+    it and a second request cannot open beside it. Once the decision's window ends, the
+    key becomes `fingerprint:id` and a later call may ask again. The command itself is
+    not stored: `summary` is a short masked excerpt."""
+
+    __tablename__ = "action_approvals"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "dedupe_key", name="uq_action_approval_open"),
+        Index("ix_action_approvals_fingerprint", "tenant_id", "fingerprint"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), index=True, nullable=False)
+    dedupe_key = Column(String(96), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    status = Column(String(16), nullable=False, default="pending")  # pending|approved|denied|timed_out
+    kind = Column(String(32), default="")
+    rule_id = Column(String(64), default="")
+    approver = Column(String(320), default="")
+    actor = Column(String(320), default="")
+    agent = Column(String(128), default="")
+    tool = Column(String(128), default="")
+    server = Column(String(255), default="")
+    summary = Column(String(300), default="")
+    timeout_action = Column(String(8), default="deny")  # deny|allow, frozen when the request opened
+    created_at = Column(DateTime, default=_utcnow)
+    expires_at = Column(DateTime, nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+    decided_by = Column(String(320), default="")
+    grant_until = Column(DateTime, nullable=True)
+    released_at = Column(DateTime, nullable=True)
+    finding_id = Column(Integer, nullable=True)
+    slack_channel = Column(String(64), default="")
+    slack_ts = Column(String(32), default="")
+    notify_error = Column(String(200), default="")
 
 
 class DeliveryOutbox(Base):

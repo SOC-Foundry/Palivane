@@ -1774,6 +1774,9 @@ def _ai_usage_decision(body, result, meta, actor, tenant_id, agent, db, user_age
         # staged per actor/tool via policy overrides: clients honor "block" verdicts
         # when true, without any per-device flag.
         "enforce": _client_enforce_for(tenant_id, actor, body.tool, db, claimed=claimed),
+        # Set when this org holds high-impact actions for a person. Hooks remember it and
+        # scan the next tool calls inline, the same way they remember enforce.
+        "approval_policy": _approval_policy_on(tenant_id, db),
         # Approved AI tools to offer the user instead of a hard "no" (shown in the block UI).
         "sanctioned_tools": _sanctioned_list(meta["sanctioned_tools"]),
         # What this client SHOULD be running, so a stale install is visible in its own logs
@@ -2153,7 +2156,8 @@ def _otlp_process(doc, x_palivane_token: str, x_palivane_agent: str, db: Session
                 f = otel.mcp_fields(name, attrs)
                 if f:
                     _score_mcp(MCPIngest(**f), tenant_id, default_actor, allowed, block, db,
-                               agent=agent, attested=attested, default_claimed=default_claimed)
+                               agent=agent, attested=attested, default_claimed=default_claimed,
+                               approve=False)
                     processed += 1
         except Exception:
             continue  # one bad record never fails the whole export
@@ -2322,6 +2326,11 @@ def _inference_hook_prompt(frame: dict, tenant_id: int, actor: str, tool: str,
             "reference_id": ih.reference_id(result["finding_id"])}
 
 
+def _approval_policy_on(tenant_id: int | None, db: Session) -> bool:
+    from . import approvals
+    return approvals.has_rules(db, tenant_id)
+
+
 def _tenant_blocks_tool_result_secrets(tenant_id: int | None, db: Session) -> bool:
     """The org's block_tool_result_secrets (default on)."""
     t = db.get(Tenant, tenant_id) if tenant_id is not None else None
@@ -2364,6 +2373,14 @@ def _inference_hook_tool_call(frame: dict, tenant_id: int, actor: str, enforce: 
     for act in ih.tool_activities(messages, user=actor):
         v = _score_mcp(MCPIngest(**act), tenant_id, actor, allowed, block, db,
                        use_judge=False, default_claimed=claimed)
+        held = v.get("hold") if isinstance(v.get("hold"), dict) else None
+        if v.get("action") == "hold" or (held and held.get("stop")):
+            # The protocol has allow and deny only, and the budget is at most 10 seconds
+            # (default 5). A person cannot answer inside it, so hold is a deny that tells
+            # the user to retry. The retry is a new frame; once they have approved, it allows.
+            reason = (held or {}).get("message") or "Pending approval. Retry this tool call after it is approved."
+            return {"action": "deny", "deny_reason": reason[:ih.DENY_REASON_MAX],
+                    "reference_id": ih.reference_id(v.get("finding_id"))}
         if v["action"] == "block" and (enforce or v.get("enforce")):
             fixes = v.get("remediation") or []
             name = act["tool"] or "a tool"
@@ -2804,7 +2821,7 @@ def _tenant_sso_issuer(tenant_id: int | None, db: Session) -> str:
 def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
                allowed_servers: str, block_severity: str, db: Session, agent: str = "",
                client_ua: str = "", attested: str = "", use_judge: bool = True,
-               default_claimed: bool = False) -> dict:
+               default_claimed: bool = False, approve: bool = True) -> dict:
     """Score one MCP activity on the `mcp` surface and return the client verdict.
 
     Benign (allow-level) verdicts aren't persisted unless PALIVANE_MCP_PERSIST_BENIGN is set
@@ -2918,7 +2935,14 @@ def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
                                                         "detail": passport_reason, "weight": 0.9, "confidence": 0.95,
                                                         "detector": "passport", "evidence": f"passport #{pp['id']}", "check": "passport"}]
                                                        if passport_denied else [])
-    return {
+    from . import approvals
+    # Post-hoc capture (OTLP) cannot stop a call that already ran, so it must not open
+    # an approval either. Every live choke point leaves approve on.
+    decision = (approvals.consider(
+        db, tenant_id, actor=actor, agent=agent, tool=body.tool or "", server=body.server or "",
+        shell_command=body.shell_command or "", args_text=body.args_text or "",
+        scored_action=action, finding_id=result.get("finding_id")) if approve else None)
+    verdict = {
         "action": action,
         "risk_score": result["risk_score"],
         "severity": result["severity"],
@@ -2931,6 +2955,7 @@ def _score_mcp(body: MCPIngest, tenant_id: int | None, default_actor: str,
         # never in place of a block — `action` is already "block" for those.
         "ask": bool(enforce and action == "warn" and _tenant_ask_on_warn(tenant_id, db)),
     }
+    return approvals.merge_verdict(verdict, decision, approvals.has_rules(db, tenant_id) if approve else False)
 
 
 @app.post("/api/ingest/mcp")

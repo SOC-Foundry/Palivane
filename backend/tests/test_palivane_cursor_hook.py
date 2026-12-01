@@ -251,6 +251,19 @@ def test_a_block_wins_over_an_ask(monkeypatch, capsys):
     assert out["permission"] == "deny"
 
 
+def test_a_deploy_in_monitor_mode_is_a_deny_to_retry(monkeypatch, capsys):
+    event = {"hook_event_name": "beforeShellExecution",
+             "command": "kubectl apply -f prod.yaml", "cwd": "/work"}
+    verdict = {"action": "hold", "hold": {
+        "stop": True,
+        "message": "Pending approval from sre@acme.com. Retry this tool call after they approve it in Slack."}}
+    rc, out, sent = _run_cursor(monkeypatch, capsys, event, verdict, enforce=False)
+    assert rc == 0 and sent == []
+    assert out["permission"] == "deny"
+    assert "Pending approval" in out["agent_message"] and "retry" in out["agent_message"].lower()
+    assert set(out) <= {"permission", "user_message", "agent_message"}
+
+
 def test_monitor_mode_allows_and_reports_in_the_background(monkeypatch, capsys):
     shell = {"hook_event_name": "beforeShellExecution", "command": "echo hi", "cwd": "/work"}
     _, out, sent = _run_cursor(monkeypatch, capsys, shell, _ASKED, enforce=False)

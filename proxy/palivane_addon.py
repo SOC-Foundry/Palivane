@@ -1562,11 +1562,35 @@ def scan(content: str, destination: str, tool: str = "",
     return out
 
 
+def approval_stop(verdict: dict) -> bool:
+    """A hold the org's approval policy already decided. Independent of enforce: the
+    proxy is on the request path, so it can stop the call, and a stalled wait would not
+    fit a person's response anyway. The server has already returned."""
+    if not isinstance(verdict, dict):
+        return False
+    if verdict.get("action") == "hold":
+        return True
+    hold = verdict.get("hold")
+    return isinstance(hold, dict) and bool(hold.get("stop"))
+
+
+def approval_message(verdict: dict) -> str:
+    hold = verdict.get("hold") if isinstance(verdict, dict) else None
+    if isinstance(hold, dict) and hold.get("message"):
+        return str(hold["message"])
+    if isinstance(verdict, dict) and verdict.get("action") == "hold":
+        return ("Pending approval. Retry this tool call after it is approved in Slack.")
+    return ""
+
+
 def should_block(verdict: dict, enforce: bool) -> bool:
     # A confirmed secret/PII leak (force_block) is hard-blocked even in monitor mode —
     # "block the certain, monitor the fuzzy". Everything else blocks under enforce —
     # the local PALIVANE_PROXY_ENFORCE, or the org's console stance (Settings →
     # Enforcement) returned on every verdict, so the console governs deployed proxies live.
+    # A hold is its own decision: the org asked a named person, and the call waits.
+    if approval_stop(verdict):
+        return True
     if verdict.get("force_block"):
         return True
     # A coached verdict is a block the org softened on the assumption that the client shows
@@ -1877,6 +1901,8 @@ def _sig_summary(verdict: dict) -> str:
 def block_message(verdict: dict) -> str:
     if contained_message(verdict):
         return contained_message(verdict)
+    if approval_message(verdict):
+        return approval_message(verdict)
     return (f"Blocked by Palivane: sensitive data ({_sig_summary(verdict)}) "
             f"— risk {verdict.get('risk_score')}/{verdict.get('severity')}. "
             f"Remove the secret/PII and start a new chat to continue.")
@@ -1937,7 +1963,7 @@ def mcp_block_body(verdict: dict) -> bytes:
     """JSON-RPC error envelope so the agent surfaces the block cleanly."""
     return json.dumps({"jsonrpc": "2.0", "id": None, "error": {
         "code": -32001,
-        "message": contained_message(verdict) or
+        "message": contained_message(verdict) or approval_message(verdict) or
                    f"Blocked by Palivane: risky MCP activity ({_sig_summary(verdict)}) "
                    f"— risk {verdict.get('risk_score')}/{verdict.get('severity')}.",
     }}).encode()

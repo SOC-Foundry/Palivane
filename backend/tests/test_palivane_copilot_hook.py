@@ -181,3 +181,13 @@ def test_is_excluded_and_event_cwd():
     assert hook._event_cwd({"cwd": "/x"}) == "/x"
     assert hook._event_cwd({"toolArgs": json.dumps({"cwd": "/y"})}) == "/y"
     assert hook._event_cwd({}) == hook.os.getcwd()
+
+
+def test_a_hold_is_a_deny_that_says_to_retry():
+    verdict = {"action": "hold", "hold": {"stop": True, "message":
+               "Pending approval from sre@acme.com. Retry this tool call after they approve it in Slack."}}
+    assert hook.should_hold(verdict) is True
+    out = hook.hold_output(verdict)
+    assert out["permissionDecision"] == "deny"
+    assert "Pending approval" in out["permissionDecisionReason"]
+    assert "retry" in out["permissionDecisionReason"].lower()

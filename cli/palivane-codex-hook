@@ -612,6 +612,116 @@ def block_output(event_name: str, verdict: dict) -> dict:
     }}
 
 
+# See palivane-hook. Codex's command hooks default to 600s; Palivane installs 10s.
+# Either way a person cannot answer inside the hook, and this adapter returns at once.
+_HIGH_IMPACT = re.compile(
+    r"(?i)(?:^|[;&|`\n]|&&|\|\|)\s*(?:sudo\s+)?(?:(?:npx|bunx)\s+(?:-\S+\s+)*)?(?:"
+    r"(?:kubectl|oc)\s+(?:apply|delete|rollout|scale|set)\b|"
+    r"helm\s+(?:upgrade|install|uninstall|delete)\b|"
+    r"(?:terraform|terragrunt|tofu)\s+(?:apply|destroy)\b|"
+    r"pulumi\s+(?:up|destroy)\b|"
+    r"(?:docker|podman)\s+push\b|"
+    r"(?:npm|pnpm)\s+publish\b|yarn\s+(?:npm\s+)?publish\b|twine\s+upload\b|"
+    r"(?:serverless|sls|sam|cdk|wrangler|fly|flyctl|vercel)\s+(?:deploy|publish)\b|"
+    r"ansible-playbook\b|gcloud\s+(?:run\s+deploy|app\s+deploy)\b|"
+    r"aws\s+(?:cloudformation\s+deploy|ecs\s+update-service|s3\s+(?:rm|rb))\b|"
+    r"gh\s+(?:workflow\s+run|release\s+create)\b|"
+    r"rm\s+-[^\s]*r|git\s+push\b[^\n]*(?:--force(?:-with-lease)?|-f\b)|"
+    r"(?:curl|wget|http)\b[^\n]*(?:--data\b|-d\s|-F\s|--upload-file|-T\s|--post-file)|"
+    r"(?:scp|rsync)\b[^\n]*@|(?:sendmail|msmtp)\b|"
+    r"(?:drop\s+table|delete\s+from|truncate\s+table)\b)")
+_TOOL_IMPACT = re.compile(
+    r"(?i)(?:^|_)(?:deploy|publish|rollout|destroy|drop_table|delete_stack|"
+    r"send_email|send_message|post_message|upload_file)(?:_|$)")
+_SHELLISH = {"bash", "sh", "zsh", "shell", "run", "run_shell", "run_shell_command",
+             "terminal", "exec", "powershell", "cmd", "command"}
+
+
+def looks_high_impact(activity: dict | None) -> bool:
+    if not isinstance(activity, dict):
+        return False
+    tool = str(activity.get("tool") or "")
+    if _TOOL_IMPACT.search(tool):
+        return True
+    cmd = str(activity.get("shell_command") or "")
+    args = str(activity.get("args_text") or "")
+    if not cmd and (tool.lower() in _SHELLISH or "shell" in tool.lower() or len(args) <= 400):
+        cmd = args
+    return bool(cmd and _HIGH_IMPACT.search(cmd))
+
+
+def hold_message(verdict: dict) -> str:
+    hold = verdict.get("hold") if isinstance(verdict, dict) else None
+    if isinstance(hold, dict) and hold.get("message"):
+        return str(hold["message"])
+    return ("Pending approval. Retry this tool call after it is approved in Slack. "
+            "If nobody decides in time, your organization's policy denies it.")
+
+
+def should_hold(verdict: dict) -> bool:
+    if not isinstance(verdict, dict) or verdict.get("force_block"):
+        return False
+    if verdict.get("action") == "hold":
+        return True
+    hold = verdict.get("hold")
+    return isinstance(hold, dict) and bool(hold.get("stop"))
+
+
+def hold_output(verdict: dict) -> dict:
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": hold_message(verdict),
+    }}
+
+
+_APPROVAL_FILE = "approval-codex.json"
+
+
+def _approval_path() -> str:
+    d = os.path.expanduser(os.getenv("PALIVANE_STATE_DIR", "~/.palivane"))
+    return os.path.join(d, _APPROVAL_FILE)
+
+
+def remember_approval(verdict: dict, cfg: dict, authoritative: bool) -> None:
+    v = verdict.get("approval_policy") if isinstance(verdict, dict) else None
+    if not isinstance(v, bool) or not (v or authoritative):
+        return
+    try:
+        path = _approval_path()
+        if not v:
+            if os.path.exists(path):
+                os.unlink(path)
+            return
+        d = os.path.dirname(path)
+        os.makedirs(d, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=".approval.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump({"key": _enforce_key(cfg), "until": time.time() + _ENFORCE_TTL}, fh)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except Exception:
+        pass
+
+
+def server_approval(cfg: dict) -> bool:
+    try:
+        with open(_approval_path()) as fh:
+            st = json.load(fh)
+        until, now = st.get("until"), time.time()
+        if isinstance(until, bool) or not isinstance(until, (int, float)) or not math.isfinite(until):
+            return False
+        return st.get("key") == _enforce_key(cfg) and now < until <= now + _ENFORCE_TTL
+    except Exception:
+        return False
+
+
 def _send_detached(endpoint: str, payload: dict, cfg: dict) -> None:
     """Report in a detached child so the hook returns instantly (monitor mode)."""
     p = subprocess.Popen(
@@ -722,10 +832,16 @@ def main() -> int:
     # last reported (the console's org stance or a per-user override, #278). No stdout on
     # allow — Codex treats that as proceed.
     prompt = name == "UserPromptSubmit"
-    if prompt or cfg["enforce"] or server_enforced(cfg) or contained_offline():
+    if (prompt or cfg["enforce"] or server_enforced(cfg) or contained_offline()
+            or server_approval(cfg) or (not prompt and looks_high_impact(payload))):
         verdict = _post(endpoint, payload, cfg)
         remember_enforce(verdict, cfg, authoritative=prompt)
-        if should_block(verdict, cfg["enforce"]):
+        remember_approval(verdict, cfg, authoritative=prompt)
+        if should_block(verdict, cfg["enforce"]) and verdict.get("force_block"):
+            print(json.dumps(block_output(name, verdict)))
+        elif should_hold(verdict) and not prompt:
+            print(json.dumps(hold_output(verdict)))
+        elif should_block(verdict, cfg["enforce"]):
             print(json.dumps(block_output(name, verdict)))
         # No ASK here, on purpose. Codex parses PreToolUse `permissionDecision: "ask"` but
         # does not support it: it marks the hook run failed, reports an error, and runs the

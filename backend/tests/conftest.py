@@ -143,6 +143,14 @@ def _registries_offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_approval_slack_thread(monkeypatch):
+    """A hold must not start a thread against the process database. Tests that want the
+    Slack post call deliver() themselves."""
+    from app import approvals
+    monkeypatch.setattr(approvals, "_NOTIFIER", None)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_inference_hook_replays():
     """inference_hooks keeps a per-process memory of verdicts by webhook-id, and tests reuse
     tenant ids, request ids and bodies across their own databases."""

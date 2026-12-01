@@ -320,6 +320,7 @@ def test_pin_store_follows_state_dir(tmp_path, monkeypatch):
 # --- the org's enforce stance (verdict `enforce` field) is honoured, like palivane-hook ---
 
 def test_should_block_mirrors_hook():
+    assert wm.should_block({"action": "hold", "hold": {"stop": True, "message": "Pending"}}, False)
     assert wm.should_block({"action": "block", "enforce": True}, False)
     assert wm.should_block({"action": "block"}, True)
     assert not wm.should_block({"action": "block"}, False)

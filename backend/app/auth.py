@@ -1883,6 +1883,12 @@ def update_tenant(body: TenantUpdate, current: User = Depends(require_admin),
         tenant.self_justify = _JUDGE[body.self_justify]     # justified-proceed (tri-state)
     if body.ask_on_warn is not None:
         tenant.ask_on_warn = _JUDGE[body.ask_on_warn]       # ASK verdict (tri-state)
+    if body.approval_policy is not None:
+        from .approvals import clean_policy
+        try:
+            tenant.approval_policy = clean_policy(body.approval_policy)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     if body.gateway_tokenize is not None:
         tenant.gateway_tokenize = _JUDGE[body.gateway_tokenize]
     if body.redact_on_block is not None:

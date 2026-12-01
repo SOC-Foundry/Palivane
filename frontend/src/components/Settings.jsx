@@ -23,6 +23,60 @@ const SEVERITIES = ["low", "suspicious", "high", "critical"];
 // What an ask covers depends on where blocking starts: it is the band from suspicious up to
 // the MCP block severity. Tool-call scores are mostly 0 or 60+, so at the default (high) that
 // band is narrow, and blocking only at critical is what makes `high` an ask.
+const APPROVAL_KINDS = new Set(["deploy", "delete", "external_send"]);
+
+function formatApprovalRules(rules) {
+  return (rules || []).map((r) => {
+    const bits = [];
+    const tools = r.tools || [];
+    const commands = r.commands || [];
+    if (r.kind && !tools.length && !commands.length) bits.push(r.kind);
+    else {
+      if (r.kind) bits.push(`kind:${r.kind}`);
+      tools.forEach((t) => bits.push(`tool:${t}`));
+      commands.forEach((c) => bits.push(`command:${c}`));
+    }
+    return `${bits.join(" ")} ${r.approver || ""}`.trim();
+  }).join("\n");
+}
+
+function parseApprovalRules(text) {
+  const rules = [];
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    const email = parts[parts.length - 1];
+    if (!email.includes("@")) throw new Error(`Approval rule needs an approver email: ${line}`);
+    const spec = parts.slice(0, -1);
+    if (!spec.length) throw new Error(`Approval rule needs an action: ${line}`);
+    const rule = { kind: "", tools: [], commands: [], approver: email };
+    for (const tok of spec) {
+      if (tok.startsWith("tool:")) rule.tools.push(tok.slice(5));
+      else if (tok.startsWith("command:")) rule.commands.push(tok.slice(8));
+      else if (tok.startsWith("kind:")) rule.kind = tok.slice(5);
+      else if (APPROVAL_KINDS.has(tok)) rule.kind = tok;
+      else throw new Error(`Unknown approval match "${tok}". Use deploy, delete, external_send, tool:… or command:….`);
+    }
+    if (!rule.kind && !rule.tools.length && !rule.commands.length) {
+      throw new Error(`Approval rule matches nothing: ${line}`);
+    }
+    rules.push(rule);
+  }
+  return rules;
+}
+
+function approvalPolicyFromOrg(org) {
+  const domains = String(org.approval_domains || "").split(/[,\s]+/).map((d) => d.trim()).filter(Boolean);
+  return {
+    timeout_seconds: Number(org.approval_timeout) || 900,
+    timeout_action: org.approval_timeout_action === "allow" ? "allow" : "deny",
+    grant_seconds: Number(org.approval_grant) || 600,
+    internal_domains: domains,
+    rules: parseApprovalRules(org.approval_rules),
+  };
+}
+
 function askBandNote(blockSeverity) {
   const s = blockSeverity || "high";
   const label = blockSeverity || "high (default)";
@@ -275,6 +329,11 @@ export default function Settings({ tenant, currentUser, onTenant, onLogout, sect
     redact_mode: tenant?.redact_mode === true ? "on" : tenant?.redact_mode === false ? "off" : "inherit",
     self_justify: tenant?.self_justify === true ? "on" : tenant?.self_justify === false ? "off" : "inherit",
     ask_on_warn: tenant?.ask_on_warn === true ? "on" : tenant?.ask_on_warn === false ? "off" : "inherit",
+    approval_timeout: tenant?.approval_policy?.timeout_seconds ?? 900,
+    approval_timeout_action: tenant?.approval_policy?.timeout_action === "allow" ? "allow" : "deny",
+    approval_grant: tenant?.approval_policy?.grant_seconds ?? 600,
+    approval_domains: (tenant?.approval_policy?.internal_domains || []).join(", "),
+    approval_rules: formatApprovalRules(tenant?.approval_policy?.rules),
     gateway_tokenize: tenant?.gateway_tokenize === true ? "on"
       : tenant?.gateway_tokenize === false ? "off" : "inherit",
     redact_on_block: tenant?.redact_on_block || "inherit",
@@ -307,6 +366,7 @@ export default function Settings({ tenant, currentUser, onTenant, onLogout, sect
         redact_mode: org.redact_mode,
         self_justify: org.self_justify,
         ask_on_warn: org.ask_on_warn,
+        approval_policy: approvalPolicyFromOrg(org),
         gateway_tokenize: org.gateway_tokenize,
         redact_on_block: org.redact_on_block,
         gateway_block_severity: org.gateway_block_severity,
@@ -1292,6 +1352,40 @@ export default function Settings({ tenant, currentUser, onTenant, onLogout, sect
                       blocks. Codex has no ask, so there it runs. Prompts can't ask, and in an
                       unattended run (claude -p) nobody can answer, so the call is denied.
                       {org.ask_on_warn !== "off" && " " + askBandNote(org.mcp_block_severity)}
+                    </span>
+                  </label>
+                  <label>If nobody approves in time
+                    <select value={org.approval_timeout_action} onChange={setField("approval_timeout_action")}>
+                      <option value="deny">Deny the action (default)</option>
+                      <option value="allow">Allow the action</option>
+                    </select>
+                    <span className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                      High-impact actions the rules below name are held for a named approver,
+                      who gets Approve and Deny in Slack. The agent is told to retry; the same
+                      call runs once they approve. Hooks cannot wait for a person, so the hold
+                      returns immediately.
+                    </span>
+                  </label>
+                  <label>Approval timeout (seconds)
+                    <input type="number" min="60" max="86400" value={org.approval_timeout}
+                           onChange={setField("approval_timeout")} />
+                  </label>
+                  <label>How long an approval lasts (seconds)
+                    <input type="number" min="60" max="3600" value={org.approval_grant}
+                           onChange={setField("approval_grant")} />
+                  </label>
+                  <label className="field-wide">Inside the org (domains; a send to these is not “outside”)
+                    <input placeholder="acme.com, github.acme.com"
+                           value={org.approval_domains} onChange={setField("approval_domains")} />
+                  </label>
+                  <label className="field-wide">Actions that need a person, one <code>match approver@email</code> per line
+                    <textarea rows={4} placeholder={"deploy sre@acme.com\ndelete sre@acme.com\nexternal_send security@acme.com\ncommand:gh pr merge* lead@acme.com\ntool:send_email security@acme.com"}
+                              value={org.approval_rules} onChange={setField("approval_rules")} />
+                    <span className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                      <code>deploy</code>, <code>delete</code> and <code>external_send</code> are the built-in
+                      kinds (kubectl apply, rm -rf, terraform destroy, curl that posts data off the
+                      org’s domains, and the like). <code>tool:</code> and <code>command:</code> are globs.
+                      Empty means nothing is held. The approver is matched by their Slack email.
                     </span>
                   </label>
                   <label>CI scan block severity
