@@ -53,6 +53,8 @@ def remediation_for(signals: list[dict]) -> list[str]:
             steps.append("Remove or replace the risky dependency; prefer registry sources and pinned versions.")
     if "data_oversharing" in cats:
         steps.append("Restrict the source data's permissions at the origin so the LLM can't return it to unauthorized users; verify the need-to-know rule.")
+    if "agent_authz" in cats and ("shared org-wide" in ev or "write connector" in ev):
+        steps.append("Narrow who can use this agent, or remove the write connector. It runs with its maker's permissions, so anyone who can talk to it can spend that account's access.")
     if "ci_workflow_risk" in cats:
         if "pwn-request" in ev or "pull_request_target" in ev:
             steps.append("Split the workflow: handle untrusted PR code under plain pull_request, and never check out the PR head under pull_request_target.")

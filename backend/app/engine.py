@@ -30,6 +30,7 @@ from .detectors import (
     MLClassifierDetector,
     PromptThreatDetector,
     SecretsAtRestDetector,
+    SaasAgentDetector,
     ShadowAIDetector,
     Surface,
 )
@@ -67,12 +68,13 @@ class Engine:
         self.oversharing = OversharingDetector()
         self.ci_guard = CIGuardDetector()
         self.device_posture = DevicePostureDetector()
+        self.saas_agent = SaasAgentDetector()
         self.judge = LLMJudgeDetector()
         self.detectors = [self.prompt_threats, self.shadow_ai, self.ml_classifier, self.mcp_guard,
                           self.dep_guard, self.phantom_deps, self.canary_instruction, self.ext_guard, self.browser_ext_guard,
                           self.secrets_at_rest,
                           self.agent_safety, self.agent_rules, self.oversharing,
-                          self.ci_guard, self.device_posture, self.judge]
+                          self.ci_guard, self.device_posture, self.saas_agent, self.judge]
 
     @property
     def judge_enabled(self) -> bool:

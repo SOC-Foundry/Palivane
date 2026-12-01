@@ -100,8 +100,8 @@ def test_tenant_export_covers_the_orgs_other_tables(client):
                                         "pattern": "curl -s https://get.example.com/install.sh | sh",
                                         "reason": "our installer"})
     doc = client.get("/api/export/tenant").json()
-    for k in ("allowlist", "exception_requests", "saas_connectors", "sensor_heartbeats",
-              "domains", "join_requests", "upgrade_requests"):
+    for k in ("allowlist", "exception_requests", "saas_connectors", "saas_agents",
+              "sensor_heartbeats", "domains", "join_requests", "upgrade_requests"):
         assert k in doc and k in doc["counts"], k
     assert doc["counts"]["allowlist"] == 1
     assert "ml_corpus" not in doc                                  # content only on request

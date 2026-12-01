@@ -139,6 +139,185 @@ function BrowserExtensions({ tenant, onTenant }) {
   );
 }
 
+const AGENT_CONNECTORS = {
+  copilot_studio: {
+    label: "Copilot Studio",
+    fields: [
+      ["tenant_id", "Entra tenant ID"],
+      ["client_id", "Application (client) ID"],
+      ["client_secret", "Client secret", true],
+      ["environment_url", "Dataverse URL (optional, comma-separated)"],
+    ],
+  },
+  agentforce: {
+    label: "Agentforce",
+    fields: [
+      ["instance_url", "My Domain URL"],
+      ["client_id", "Connected app consumer key"],
+      ["client_secret", "Consumer secret", true],
+    ],
+  },
+};
+
+function connectsTo(agent) {
+  const items = agent.connections || [];
+  if (!items.length) return "—";
+  const counts = {};
+  for (const c of items) counts[c.kind] = (counts[c.kind] || 0) + 1;
+  const summary = Object.entries(counts).map(([k, n]) => `${n} ${k}${n === 1 ? "" : "s"}`).join(", ");
+  const names = items.map((c) => `${c.name} (${c.access})`).join("\n");
+  return <span title={names}>{summary}</span>;
+}
+
+function inherited(agent) {
+  const p = (agent.permissions || [])[0];
+  if (!p) return "—";
+  const grants = (p.grants || []).join("\n");
+  return <span title={`${p.source}\n${grants}`}>{p.principal || "unknown"}</span>;
+}
+
+// Agents employees built inside Copilot Studio and Agentforce. Read-only: the sync
+// lists them and raises a finding when one is shared org-wide with a write connector.
+function SaasAgents({ agents, onChanged }) {
+  const [conns, setConns] = useState([]);
+  const [platform, setPlatform] = useState("copilot_studio");
+  const [label, setLabel] = useState("prod");
+  const [fields, setFields] = useState({});
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadConns = useCallback(async () => {
+    try {
+      const r = await api.connectors();
+      setConns((r.connectors || []).filter((c) => c.platform === "copilot_studio" || c.platform === "agentforce"));
+    } catch (e) { setErr(errText(e)); }
+  }, []);
+  useEffect(() => { loadConns(); }, [loadConns]);
+
+  const spec = AGENT_CONNECTORS[platform];
+  async function save(e) {
+    e.preventDefault();
+    setErr(null); setMsg(null); setBusy(true);
+    const credentials = {};
+    for (const [key] of spec.fields) {
+      const v = (fields[key] || "").trim();
+      if (v) credentials[key] = v;
+    }
+    try {
+      const row = await api.createConnector(platform, label.trim() || "prod", credentials);
+      try {
+        const summary = await api.syncConnector(row.id);
+        setMsg(`Read ${summary.agents ?? 0} agent(s)`
+          + (summary.risky ? `, ${summary.risky} shared with a write connector` : "") + ".");
+      } catch (ex) {
+        setErr(errText(ex));
+      }
+      setFields({});
+      await loadConns();
+      await onChanged();
+    } catch (ex) { setErr(errText(ex)); }
+    finally { setBusy(false); }
+  }
+
+  async function scan(id) {
+    setErr(null); setMsg(null); setBusy(true);
+    try {
+      const summary = await api.syncConnector(id);
+      setMsg(`Read ${summary.agents ?? 0} agent(s).`);
+      await loadConns();
+      await onChanged();
+    } catch (ex) { setErr(errText(ex)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="panel settings-card">
+      <h2>Agents built in SaaS</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Copilot Studio and Agentforce agents, who made them, what they connect to, and the
+        permissions they inherited. Read-only. An agent shared with the whole org (or, for
+        Agentforce, outside it) that can write is raised as a finding, because it spends
+        its maker's access. ChatGPT Enterprise custom GPTs are not listed: the published
+        admin API has no inventory of them. <a href="/docs/saas-agents">What to grant, and what was not checked against a live tenant</a>.
+      </p>
+      {(agents || []).length ? (
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead><tr>
+              <th>Agent</th><th>Platform</th><th>Owner</th><th>Who can use it</th>
+              <th>Connects to</th><th>Inherited access</th><th>Status</th><th></th>
+            </tr></thead>
+            <tbody>
+              {agents.map((a) => (
+                <tr key={`${a.platform}:${a.environment}:${a.external_id}`}>
+                  <td><strong>{a.name}</strong>
+                    <div className="muted" style={{ fontSize: 11 }}>{a.environment}</div></td>
+                  <td className="muted">{a.platform === "copilot_studio" ? "Copilot Studio" : "Agentforce"}</td>
+                  <td>{a.owner || "—"}</td>
+                  <td>{a.audience_label || a.audience || "—"}</td>
+                  <td>{connectsTo(a)}</td>
+                  <td>{inherited(a)}</td>
+                  <td className="muted">{a.status || "—"}</td>
+                  <td>{a.risky
+                    ? <span className="cat cat-secret_leak" title={a.detail}>Write, shared broadly</span>
+                    : <span className="muted">—</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="muted">No SaaS-built agents inventoried yet.</p>}
+      {conns.length > 0 && (
+        <div className="table-scroll" style={{ marginTop: 12 }}>
+          <table className="data-table">
+            <thead><tr><th>Connector</th><th>Last sync</th><th></th></tr></thead>
+            <tbody>
+              {conns.map((c) => (
+                <tr key={c.id}>
+                  <td>{AGENT_CONNECTORS[c.platform]?.label || c.platform}{c.label ? ` · ${c.label}` : ""}
+                    {c.last_sync_status === "error" &&
+                      <div className="muted" style={{ fontSize: 11 }}>{c.last_sync_detail}</div>}</td>
+                  <td className="muted">{c.last_sync_status || "never"}</td>
+                  <td><button type="button" className="link-btn" disabled={busy} onClick={() => scan(c.id)}>Scan now</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <form onSubmit={save} style={{ marginTop: 14 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
+          <label className="muted">Platform<br />
+            <select value={platform} aria-label="SaaS agent platform"
+                    onChange={(e) => { setPlatform(e.target.value); setFields({}); }}>
+              {Object.entries(AGENT_CONNECTORS).map(([id, p]) => (
+                <option key={id} value={id}>{p.label}</option>))}
+            </select>
+          </label>
+          <label className="muted">Label<br />
+            <input value={label} onChange={(e) => setLabel(e.target.value)} style={{ width: 120 }} />
+          </label>
+          {spec.fields.map(([key, placeholder, secret]) => (
+            <label key={key} className="muted">{placeholder}<br />
+              <input value={fields[key] || ""} autoComplete="off"
+                     type={secret ? "password" : "text"}
+                     aria-label={placeholder}
+                     onChange={(e) => setFields({ ...fields, [key]: e.target.value })}
+                     style={{ width: secret ? 160 : 220 }} />
+            </label>
+          ))}
+          <button className="primary-btn slim" disabled={busy} type="submit">
+            {busy ? "..." : "Save and scan"}
+          </button>
+        </div>
+      </form>
+      {err && <div className="error">{err}</div>}
+      {msg && <div className="hint" style={{ color: "var(--benign)" }}>{msg}</div>}
+    </div>
+  );
+}
+
 export default function Discovery({ tenant, onTenant }) {
   const [inv, setInv] = useState(null);
   const [team, setTeam] = useState("");
@@ -204,6 +383,10 @@ export default function Discovery({ tenant, onTenant }) {
               <span className="usage-n" style={{ color: "var(--high)" }}>{s.personal_account_users ?? 0}</span>
               <span className="usage-l">personal accounts</span></div>
             <div><span className="usage-n">{s.teams}</span><span className="usage-l">teams</span></div>
+            <div><span className="usage-n">{s.saas_agents ?? 0}</span><span className="usage-l">SaaS agents</span></div>
+            <div title="Published agents shared with the org, or outside it, that can write">
+              <span className="usage-n" style={{ color: "var(--crit)" }}>{s.risky_saas_agents ?? 0}</span>
+              <span className="usage-l">shared with write</span></div>
           </div>
         </div>
       )}
@@ -262,6 +445,8 @@ export default function Discovery({ tenant, onTenant }) {
           </div>
         ) : <p className="muted">No AI usage discovered yet. Ingest logs below, or connect a capture plane.</p>}
       </div>
+
+      <SaasAgents agents={inv?.saas_agents || []} onChanged={load} />
 
       <div className="page-grid">
       {/* By team */}

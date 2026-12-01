@@ -49,6 +49,13 @@ const GROUPS = [
         mode: "observe",
       },
       {
+        surface: "Agents built in Copilot Studio and Salesforce Agentforce",
+        how: "A read-only pull of the agents employees built: the maker, the connectors, actions and knowledge sources, and the permissions the agent inherited from that maker. A published agent shared with the org (or outside it) that can write is a finding.",
+        note: "Built from the documented APIs and exercised with mocked responses. It has not been run against a live tenant. ChatGPT Enterprise custom GPTs are not listed: the published admin API has no inventory of them.",
+        needs: "An Entra app as a Dataverse application user (Organization Read on the agent tables), or a Salesforce connected app that can read BotDefinition and the agent-user permission sets. See the SaaS-built agents doc.",
+        mode: "observe",
+      },
+      {
         surface: "AI inside the warehouse: Snowflake Cortex, Databricks Model Serving",
         how: "Polled from Snowflake QUERY_HISTORY and Databricks inference tables, then scored like any prompt: the LLM calls no browser or laptop ever sees.",
         needs: "A read-scoped warehouse credential.",
@@ -148,6 +155,7 @@ const GAPS = [
   ["GitHub scanning has an edge", "Default branch unless you choose every branch; seconds only with the webhook; a secret never pushed is out of reach."],
   ["Formats nothing can open", "Pre-2007 Office, encrypted PDFs, and images with OCR off are reported as unread, never as clean."],
   ["SaaS scanning is detect-after", "Slack, Drive and SharePoint scan within seconds of landing; Teams, email and Salesforce on a cursor. Either way the leak is found after it lands: these platforms have no pre-delivery inspection point."],
+  ["SaaS-built agents are an inventory", "Copilot Studio and Agentforce are read once you sync the connector. The pull has not been run against a live tenant, a connector whose operation is not spelled out is not called a write, and ChatGPT Enterprise custom GPTs are not listed because the published admin API has no inventory of them."],
   ["Teams chats are opt-in and metered", "1:1 and group chats need each mailbox named and a licensed export model; ChannelMessage.Read.All needs Microsoft's one-time approval."],
   ["Email scanning is outbound only", "Sent mail only, after it is sent. Inbound isn't scanned."],
   ["Inference hooks are allow or deny", "Anthropic's hook can't redact, is Claude Enterprise only, and never carries image bytes."],

@@ -177,6 +177,15 @@ def run(argv=None) -> int:
               "smoke-test.")
         return 0
 
+    if "fetch" not in spec:
+        print()
+        print(spec["setup"])
+        print()
+        print(f"SMOKE: SKIP, {platform} is not an OAuth-grant fetcher. It runs inside a "
+              "connector sync, which needs the database. It has not been validated "
+              "against a live tenant; see docs/saas-agents.md.")
+        return 0
+
     creds, sources = resolve_credentials(platform, args)
     print("credentials:")
     for field, src in sources:

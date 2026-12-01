@@ -12,6 +12,7 @@ from .mcp_guard import MCPGuardDetector
 from .ml_classifier import MLClassifierDetector
 from .oversharing import OversharingDetector
 from .prompt_threats import PromptThreatDetector
+from .saas_agent import SaasAgentDetector
 from .secrets_at_rest import SecretsAtRestDetector
 from .shadow_ai import ShadowAIDetector
 
@@ -36,5 +37,6 @@ __all__ = [
     "ExtGuardDetector",
     "BrowserExtGuardDetector",
     "SecretsAtRestDetector",
+    "SaasAgentDetector",
     "LLMJudgeDetector",
 ]

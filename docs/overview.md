@@ -59,7 +59,7 @@ Each plane is described in full, with what it needs and whether it can block, on
 | **Egress proxy** | Desktop AI apps, AI sidebar extensions, IDE assistants, CLIs | Local proxy + CA, MDM-pushable |
 | **Coding-tool hooks** | Claude Code, Cursor, Codex, Gemini CLI, Copilot | One CLI install |
 | **Git & CI** | Commits, pull requests, pipelines, GitHub orgs | A hook or workflow step |
-| **SaaS connectors** | Slack (one-click), Teams, Gmail, Outlook, Drive, SharePoint, Salesforce, warehouse AI | A read-scoped token |
+| **SaaS connectors** | Slack (one-click), Teams, Gmail, Outlook, Drive, SharePoint, Salesforce, warehouse AI, plus agents built in Copilot Studio and Agentforce | A read-scoped token |
 | **At-rest scanners** | Laptops, S3, repositories, databases | Runs where the data lives |
 
 **Onboarding is managed or self-serve.** Fleets get zero-touch config from the MDM policy

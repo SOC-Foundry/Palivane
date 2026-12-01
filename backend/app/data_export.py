@@ -17,7 +17,7 @@ from . import audit_log
 from .config import settings
 from .models import (
     Agent, AgentRole, AllowEntry, ApiKey, BrowserExtension, CorpusSample, DiscoveredUsage,
-    EnrollmentToken, ExceptionRecord, Finding, JoinRequest, PolicyOverride, SaasConnector,
+    EnrollmentToken, ExceptionRecord, Finding, JoinRequest, PolicyOverride, SaasAgent, SaasConnector,
     SensorHeartbeat, TenantDomain, TenantOIDC, TenantSAML, TenantUpstream, UpgradeRequest, User,
 )
 
@@ -89,6 +89,7 @@ def build_tenant_export(db: Session, tenant, include_content: bool = False,
                    .order_by(model.id).limit(_FINDINGS_CAP)]
             for name, model in (("allowlist", AllowEntry), ("exception_requests", ExceptionRecord),
                                 ("saas_connectors", SaasConnector),
+                                ("saas_agents", SaasAgent),
                                 ("sensor_heartbeats", SensorHeartbeat),
                                 ("domains", TenantDomain), ("join_requests", JoinRequest),
                                 ("upgrade_requests", UpgradeRequest))}
